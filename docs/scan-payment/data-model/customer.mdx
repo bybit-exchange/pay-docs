@@ -14,3 +14,21 @@ sidebar_position: 9
 |onChainInfo.chainAddress|string|Customer chain address|
 |onChainInfo.chainType|string|Customer chain type|
 |remarks|string|Customer remarks|
+
+### KYC Level 1 Completion Time Range
+
+`kyc1CompletionTimeRange` is an optional object in Auth responses. It represents the range of days elapsed since the customer completed KYC Level 1. The field is included only when the authorization is successful and still valid, the merchant's authorization package includes this field, and an elapsed-day value matches a configured range.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `startDays` | integer | Yes | Inclusive lower bound in days. `0` includes the day KYC Level 1 was completed. |
+| `endDays` | integer | No | Exclusive upper bound in days. Omitted when the range has no upper bound. |
+
+Example ranges and their JSON values:
+
+| Elapsed days | `kyc1CompletionTimeRange` |
+| --- | --- |
+| 0 to 13 | `{"startDays": 0, "endDays": 14}` |
+| 14 to 44 | `{"startDays": 14, "endDays": 45}` |
+| 45 to 89 | `{"startDays": 45, "endDays": 90}` |
+| 90 or more | `{"startDays": 90}` |

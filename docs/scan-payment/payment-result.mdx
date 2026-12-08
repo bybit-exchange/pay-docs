@@ -209,6 +209,7 @@ The actual `customer` fields are determined by the merchant's current authorizat
 | `kyc1Country` | `customer.kyc1Country` | KYC Level 1 country or region code. |
 | `email` | `customer.email` | Email address. |
 | `phoneNumber` | `customer.phone` | Phone number, including the country calling code when available. |
+| `kyc1CompletionTimeRange` | `customer.kyc1CompletionTimeRange` | [Range of days since KYC Level 1 completion](data-model/customer#kyc-level-1-completion-time-range). |
 
 `legalIdNumber` and `idType` are returned as a pair from one complete identity-document source.
 #### Request demo
@@ -249,7 +250,11 @@ The actual `customer` fields are determined by the merchant's current authorizat
       "dateOfBirth": "1990-01-01",
       "kyc1Country": "SGP",
       "email": "john.doe@example.com",
-      "phone": "+65 81234567"
+      "phone": "+65 81234567",
+      "kyc1CompletionTimeRange": {
+        "startDays": 14,
+        "endDays": 45
+      }
     }
   }
 }

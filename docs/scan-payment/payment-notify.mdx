@@ -362,6 +362,7 @@ The existing `PayOrder` webhook body adds the following fields:
 | `authStatus` | string | Yes | Current authorization status: `SUCCESS`, `REJECTED`, `OVERTIME`, or `EXPIRED`. |
 | `authExpireAt` | string | No | Authorization expiry time as a UTC Unix timestamp in milliseconds. Returned for `SUCCESS`. |
 | `customer` | [`Customer Type`](data-model/customer) | No | Authorized customer fields. Returned only for `SUCCESS` while the authorization remains valid. |
+| `customer.kyc1CompletionTimeRange` | object | No | [Range of days since KYC Level 1 completion](data-model/customer#kyc-level-1-completion-time-range). Uses the same authorization package rules as [Payment Result](payment-result#auth). |
 
 The webhook is triggered after authorization reaches `SUCCESS`, `REJECTED`, or `OVERTIME`. `PENDING` does not trigger a merchant webhook. Authorization expiry itself does not trigger an additional webhook; query `/v5/bybitpay/pay_result` for the current status. If delivery or retry of an existing success notification occurs after the authorization has expired, the notification reflects the current `EXPIRED` status and does not include `customer`.
 #### Notify PayOrder demo
@@ -390,7 +391,11 @@ The webhook is triggered after authorization reaches `SUCCESS`, `REJECTED`, or `
     "dateOfBirth": "1990-01-01",
     "kyc1Country": "SGP",
     "email": "john.doe@example.com",
-    "phone": "+65 81234567"
+    "phone": "+65 81234567",
+    "kyc1CompletionTimeRange": {
+      "startDays": 14,
+      "endDays": 45
+    }
   }
 }
 
