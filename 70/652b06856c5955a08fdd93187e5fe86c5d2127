@@ -1,0 +1,26 @@
+docs/scan-payment/payment-notify.mdx
+  s_ca28d2fcc310ae::t_a96db013d53768 377
+  s_ca28d2fcc310ae::t_dcbc3f577648a1 378
+  s_ca28d2fcc310ae::t_010f62f4f3ef86 365-376
+  s_ca28d2fcc310ae::t_aea18a5578a3f8 363-364
+docs/scan-payment/payment-result.mdx
+  s_ca28d2fcc310ae::t_aea18a5578a3f8 186-187
+docs/scan-payment/data-model/customer.mdx
+  s_ca28d2fcc310ae::t_0a8ce55e173479 18-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2-bit.2+419f699",
+  "base_commit_sha": "70652b06856c5955a08fdd93187e5fe86c5d2127",
+  "prompts": {},
+  "sessions": {
+    "s_ca28d2fcc310ae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b3d7-a9c0-7042-8460-5755f4d80c07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yu.xiao <yu.xiao@bybit.com>"
+    }
+  }
+}
