@@ -183,8 +183,8 @@ The response adds the following fields:
 | Field Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `result.order.authStatus` | string | Yes | Current authorization status. |
-| `result.order.authExpireAt` | string | No | Authorization expiry time as a UTC Unix timestamp in milliseconds. Returned after authorization succeeds. |
-| `result.customer` | [`Customer Type`](data-model/customer) | No | Authorized customer fields. Returned only when `authStatus` is `SUCCESS` and the authorization has not expired. |
+| `result.order.authExpireAt` | string | No | Authorization expiry as a UTC Unix timestamp in milliseconds. Present for `SUCCESS` and `EXPIRED`. |
+| `result.customer` | [Auth Customer Fields](data-model/customer#auth-customer-fields) | No | Authorized customer fields. Returned only when `authStatus` is `SUCCESS` and the authorization has not expired. |
 
 Authorization status:
 
