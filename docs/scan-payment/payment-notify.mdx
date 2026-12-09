@@ -360,10 +360,22 @@ The existing `PayOrder` webhook body adds the following fields:
 | Field Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `authStatus` | string | Yes | Current authorization status: `SUCCESS`, `REJECTED`, `OVERTIME`, or `EXPIRED`. |
-| `authExpireAt` | string | No | Authorization expiry time as a UTC Unix timestamp in milliseconds. Returned for `SUCCESS`. |
-| `customer` | [`Customer Type`](data-model/customer) | No | Authorized customer fields. Returned only for `SUCCESS` while the authorization remains valid. |
+| `authExpireAt` | string | No | Authorization expiry as a UTC Unix timestamp in milliseconds. Present for `SUCCESS` and for delivery of a previously granted authorization that has since expired. |
+| `customer` | [Auth Customer Fields](data-model/customer#auth-customer-fields) | No | Authorized customer fields. Returned only for `SUCCESS` while the authorization remains valid. |
+| `customer.uid` | string | No | Bybit user UID. |
+| `customer.legalIdNumber` | string | No | Legal identity document number. |
+| `customer.idType` | string | No | Legal identity document type. |
+| `customer.firstName` | string | No | Customer's first name. |
+| `customer.lastName` | string | No | Customer's last name. |
+| `customer.dateOfBirth` | string | No | Date of birth. |
+| `customer.kyc1Country` | string | No | KYC Level 1 country or region code. |
+| `customer.email` | string | No | Email address. |
+| `customer.phone` | string | No | Phone number, including the country calling code when available. |
+| `customer.kyc1CompletionTimeRange` | object | No | [Range of days since KYC Level 1 completion](data-model/customer#kyc-level-1-completion-time-range). |
 
-The webhook is triggered after authorization reaches `SUCCESS`, `REJECTED`, or `OVERTIME`. `PENDING` does not trigger a merchant webhook. Authorization expiry itself does not trigger an additional webhook; query `/v5/bybitpay/pay_result` for the current status. If delivery or retry of an existing success notification occurs after the authorization has expired, the notification reflects the current `EXPIRED` status and does not include `customer`.
+The `customer` fields follow the same merchant authorization package rules as [Payment Result](payment-result#auth).
+
+The webhook is triggered after authorization reaches `SUCCESS`, `REJECTED`, or `OVERTIME`. `PENDING` does not trigger a merchant webhook. Authorization expiry itself does not trigger an additional webhook; query `/v5/bybitpay/pay_result` for the current status. If delivery or retry of an existing success notification occurs after the authorization has expired, the notification reflects the current `EXPIRED` status and does not include customer fields.
 #### Notify PayOrder demo
 ```json
 {
@@ -390,7 +402,11 @@ The webhook is triggered after authorization reaches `SUCCESS`, `REJECTED`, or `
     "dateOfBirth": "1990-01-01",
     "kyc1Country": "SGP",
     "email": "john.doe@example.com",
-    "phone": "+65 81234567"
+    "phone": "+65 81234567",
+    "kyc1CompletionTimeRange": {
+      "startDays": 14,
+      "endDays": 45
+    }
   }
 }
 
