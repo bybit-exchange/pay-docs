@@ -1,5 +1,7 @@
 # Agreement Payment API Documentation
 
+> This document is a snapshot of v2.11. For the current API contract and examples, use the [Recurring Payments reference](./recurring-payments/introduction.mdx).
+
 **Document Version**: v2.11
 
 **Update Date**: 2026-06-09

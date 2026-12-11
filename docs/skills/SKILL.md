@@ -125,8 +125,8 @@ plain = "1736233200000<api_key>5000{"merchant_id":"M123456789",...}"
 > Response returns `result.qr_code` / `result.sign_url` to show user, and `result.agreement_no`.
 > See full field reference: [Sign Request API](recurring-payments/sign-request)
 
-> **Step 4 deduction key fields:** `agreement_no` · `out_trade_no` (idempotency) · `amount.total` minimum unit integer string e.g. `"2350"` = 23.50 USDT · `scene_code` · `notify_url`
-> `scene_code` values: `SUBSCRIPTION` · `UTILITY_BILL` · `TRANSPORTATION` · `FOOD_DELIVERY` · `LIFESTYLE`
+> **Step 4 deduction key fields:** `agreementNo` · `outTradeNo` (idempotency) · `amount.total` as a decimal string in the transaction currency, such as `"23.50"` for 23.50 USDT · `sceneCode` · `notifyUrl`
+> See the [scene code list](../recurring-payments/appendix.mdx#scene-code-list) for accepted values.
 > Verify agreement `status == SIGNED` via query API before deducting.
 > See full field reference: [Deduction API](recurring-payments/deduction)
 
@@ -423,15 +423,14 @@ Provide risk context in every payment/deduction request. This helps pass Bybit's
 | `139001012` | Sign URL expired | Re-call sign request API |
 | `139002002` | Quota exceeded | Notify user; wait for reset |
 | `139002003` | Insufficient balance | Notify user to top up |
-| `139002005` | Trade processing | Wait; do NOT retry with same `out_trade_no` |
+| `139002005` | Trade processing | Wait for the Webhook or query the existing order |
 | `139004005` | Exceeds single limit | Lower amount or adjust limit |
 | `139005001` | Risk rejected | Guide to active payment |
 | `139005002` | Invalid signature | Check sign algorithm |
 | `139005003` | Timestamp invalid | Must be within 5 minutes of server time |
-| `50000`–`50002` | System error | Retry with exponential backoff |
+| `50000`–`50002` | System error | Query the order first if the outcome is unknown, then retry transient failures with exponential backoff |
 
-**Retryable errors:** `50000`, `50001`, `50002`, `139002005`, `139003003`
-**Non-retryable:** All `139001xxx`, `139002001`–`139002004`, `139003001`–`139003002`
+For orders or refunds in `PROCESSING`, wait for the Webhook or query using the original business identifier. See the [Recurring Payments error code reference](../recurring-payments/error-codes.mdx) for the full list.
 
 ---
 

@@ -6,6 +6,8 @@ sidebar_position: 2
 
 Transaction webhooks notify merchants about deduction and refund results. All transaction webhooks use `notifyType: TRANSACTION_RESULT`.
 
+For failed transactions, `failureCode` is a string of 5 or 9 digits when a mapped code is available. The wording of `failureReason` can vary with the source of the failure.
+
 ---
 
 ## Deduction Result Notification
@@ -24,12 +26,12 @@ Notifies merchant when a deduction is completed or fails.
 | orderType | string | Order type: `PAY` |
 | status | string | Transaction status: `SUCCESS` / `FAILED` |
 | amount | object | Amount object |
-| amount.total | string | Amount (minimum unit) |
+| amount.total | string | Decimal amount in the specified currency |
 | amount.currency | string | Currency code |
-| amount.currencyType | string | Currency type |
-| payTime | string | Payment time (on success) |
-| failureCode | string | Failure error code (on failure, 9-digit string) |
-| failureReason | string | Failure reason description (on failure) |
+| amount.currency_type | string | Currency type |
+| payTime | string | Payment time in ISO 8601 format with an offset (on success) |
+| failureCode | string | Mapped error code, when available |
+| failureReason | string | Failure message (on failure) |
 
 ### Example (Success)
 
@@ -37,7 +39,7 @@ Notifies merchant when a deduction is completed or fails.
 {
   "notifyId": "NOTIFY202601070003",
   "notifyType": "TRANSACTION_RESULT",
-  "notifyTime": "2026-01-07T10:30:05+08:00",
+  "notifyTime": "2026-01-07T10:30:05Z",
   "merchantId": "M123456789",
   "data": {
     "orderNo": "ORD202601070001",
@@ -48,12 +50,12 @@ Notifies merchant when a deduction is completed or fails.
     "orderType": "PAY",
     "status": "SUCCESS",
     "amount": {
-      "total": "2350",
+      "total": "23.50",
       "currency": "USDT",
-      "currencyType": "CRYPTO"
+      "currency_type": "CRYPTO"
     },
-    "payTime": "2026-01-07 10:30:00"
-  },
+    "payTime": "2026-01-07T10:30:00Z"
+  }
 }
 ```
 
@@ -63,24 +65,24 @@ Notifies merchant when a deduction is completed or fails.
 {
   "notifyId": "NOTIFY202601070004",
   "notifyType": "TRANSACTION_RESULT",
-  "notifyTime": "2026-01-07T10:30:05+08:00",
+  "notifyTime": "2026-01-07T10:30:05Z",
   "merchantId": "M123456789",
   "data": {
-    "orderNo": "ORD202601070002",
-    "tradeNo": "PAY202601070002",
-    "outTradeNo": "ORDER20260107002",
+    "orderNo": "ORD202601070004",
+    "tradeNo": "PAY202601070004",
+    "outTradeNo": "ORDER20260107004",
     "agreementNo": "AGR202601070001",
     "eventType": "PAY",
     "orderType": "PAY",
     "status": "FAILED",
     "amount": {
-      "total": "5000",
+      "total": "50.00",
       "currency": "USDT",
-      "currencyType": "CRYPTO"
+      "currency_type": "CRYPTO"
     },
     "failureCode": "139002003",
-    "failureReason": "Insufficient balance (downstream code=120100006, msg=Balance insufficient)"
-  },
+    "failureReason": "Insufficient balance"
+  }
 }
 ```
 
@@ -88,7 +90,7 @@ Notifies merchant when a deduction is completed or fails.
 
 ## Refund Result Notification
 
-Notifies merchant when a refund is completed or fails.
+Notifies the merchant at the original payment's notification URL when a refund succeeds or fails.
 
 ### data Fields
 
@@ -103,10 +105,13 @@ Notifies merchant when a refund is completed or fails.
 | eventType | string | Event type: `REFUND` |
 | orderType | string | Order type: `REFUND` |
 | status | string | Refund status: `SUCCESS` / `FAILED` |
-| refundAmount | object | Refund amount object |
-| refundTime | string | Refund time (on success) |
-| failureCode | string | Failure error code (on failure, 9-digit string) |
-| failureReason | string | Failure reason description (on failure) |
+| refund_amount | object | Refund amount object |
+| refund_amount.total | string | Decimal refund amount in the original transaction currency |
+| refund_amount.currency | string | Currency code |
+| refund_amount.currency_type | string | Currency type |
+| refundTime | string | Refund time in ISO 8601 format with an offset (on success) |
+| failureCode | string | Mapped error code, when available |
+| failureReason | string | Failure message (on failure) |
 
 ### Example (Success)
 
@@ -114,7 +119,7 @@ Notifies merchant when a refund is completed or fails.
 {
   "notifyId": "NOTIFY202601070005",
   "notifyType": "TRANSACTION_RESULT",
-  "notifyTime": "2026-01-07T11:30:05+08:00",
+  "notifyTime": "2026-01-07T11:30:05Z",
   "merchantId": "M123456789",
   "data": {
     "orderNo": "ORD202601070003",
@@ -126,13 +131,13 @@ Notifies merchant when a refund is completed or fails.
     "eventType": "REFUND",
     "orderType": "REFUND",
     "status": "SUCCESS",
-    "refundAmount": {
-      "total": "2350",
+    "refund_amount": {
+      "total": "23.50",
       "currency": "USDT",
-      "currencyType": "CRYPTO"
+      "currency_type": "CRYPTO"
     },
-    "refundTime": "2026-01-07 11:30:00"
-  },
+    "refundTime": "2026-01-07T11:30:00Z"
+  }
 }
 ```
 
@@ -142,26 +147,26 @@ Notifies merchant when a refund is completed or fails.
 {
   "notifyId": "NOTIFY202601070010",
   "notifyType": "TRANSACTION_RESULT",
-  "notifyTime": "2026-01-07T11:30:05+08:00",
+  "notifyTime": "2026-01-07T11:30:05Z",
   "merchantId": "M123456789",
   "data": {
-    "orderNo": "ORD202601070004",
+    "orderNo": "ORD202601070006",
     "refundNo": "RF202601070002",
     "outRefundNo": "REFUND20260107002",
-    "tradeNo": "PAY202601070001",
-    "outTradeNo": "ORDER20260107001",
+    "tradeNo": "PAY202601070005",
+    "outTradeNo": "ORDER20260107005",
     "agreementNo": "AGR202601070001",
     "eventType": "REFUND",
     "orderType": "REFUND",
     "status": "FAILED",
-    "refundAmount": {
-      "total": "2350",
+    "refund_amount": {
+      "total": "10.00",
       "currency": "USDT",
-      "currencyType": "CRYPTO"
+      "currency_type": "CRYPTO"
     },
-    "failureCode": "139002003",
-    "failureReason": "Insufficient balance (downstream code=120100006, msg=Balance insufficient)"
-  },
+    "failureCode": "139006005",
+    "failureReason": "Merchant insufficient available balance"
+  }
 }
 ```
 
@@ -185,11 +190,11 @@ Notifies merchant when a deduction order times out without completion.
 | userId | string | Platform user ID |
 | merchantUserId | string | Merchant-side user ID |
 | amount | object | Amount object |
-| amount.total | string | Amount (minimum unit) |
+| amount.total | string | Decimal amount in the specified currency |
 | amount.currency | string | Currency code |
-| amount.currencyType | string | Currency type |
+| amount.currency_type | string | Currency type |
 | failureReason | string | Failure reason |
-| timeoutTime | string | Timeout time |
+| timeoutTime | string | Timeout time in ISO 8601 format with an offset |
 
 ### Example
 
@@ -197,7 +202,7 @@ Notifies merchant when a deduction order times out without completion.
 {
   "notifyId": "NOTIFY202601070012",
   "notifyType": "TRANSACTION_RESULT",
-  "notifyTime": "2026-01-07T12:00:05+08:00",
+  "notifyTime": "2026-01-07T12:00:05Z",
   "merchantId": "M123456789",
   "data": {
     "orderNo": "ORD202601070010",
@@ -210,12 +215,12 @@ Notifies merchant when a deduction order times out without completion.
     "userId": "U_123456789",
     "merchantUserId": "merchant_user_123",
     "amount": {
-      "total": "5000",
+      "total": "50.00",
       "currency": "USDT",
-      "currencyType": "CRYPTO"
+      "currency_type": "CRYPTO"
     },
-    "failureReason": "ORDER_TIMEOUT",
-    "timeoutTime": "2026-01-07 12:00:00"
-  },
+    "failureReason": "Timeout",
+    "timeoutTime": "2026-01-07T12:00:00Z"
+  }
 }
 ```

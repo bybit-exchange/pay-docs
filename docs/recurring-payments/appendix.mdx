@@ -51,6 +51,8 @@ Scene codes are based on MCC (Merchant Category Code) industry categories.
 
 ## Currency List
 
+The currencies below are examples. Which currencies you can use for recurring payments depends on your merchant configuration.
+
 ### Fiat Currency
 
 | Code | Description | Standard |
@@ -94,7 +96,7 @@ Scene codes are based on MCC (Merchant Category Code) industry categories.
 
 ## Chain Network List
 
-| Chain Code | Description | Supported Currencies |
+| Chain Code | Description | Example Currencies |
 |:-----------|:------------|:---------------------|
 | ERC20 | Ethereum Network | USDT, USDC, ETH |
 | TRC20 | Tron Network | USDT, USDC, TRX |
@@ -109,51 +111,8 @@ Scene codes are based on MCC (Merchant Category Code) industry categories.
 | Dogecoin | Dogecoin Network | DOGE |
 
 **Notes:**
-- `chain` field must match `currency`
-- Same currency has different addresses on different chains
-- Chain support may expand with platform upgrades
-
----
-
-## Amount Precision
-
-### General Rules
-
-- All amounts are transmitted as **strings** to avoid floating-point precision loss
-- Amount values are **integers** representing minimum units (no decimal point)
-
-### Fiat Currency Precision
-
-| Currency | Minimum Unit | Decimals | Example |
-|:---------|:-------------|:---------|:--------|
-| USD | cent | 2 | "10000" = 100.00 USD |
-| EUR | cent | 2 | "5000" = 50.00 EUR |
-| CNY | fen | 2 | "10000" = 100.00 CNY |
-| JPY | yen | 0 | "1000" = 1000 JPY |
-| KRW | won | 0 | "50000" = 50000 KRW |
-| GBP | pence | 2 | "2000" = 20.00 GBP |
-| SGD | cent | 2 | "1500" = 15.00 SGD |
-| HKD | cent | 2 | "7800" = 78.00 HKD |
-
-### Cryptocurrency Precision
-
-| Currency | Minimum Unit | Decimals | Example |
-|:---------|:-------------|:---------|:--------|
-| USDT | minimum unit | 6 | "1000000" = 1.000000 USDT |
-| USDC | minimum unit | 6 | "1000000" = 1.000000 USDC |
-| BTC | satoshi | 8 | "100000000" = 1.00000000 BTC |
-| ETH | wei | 18 | "1000000000000000000" = 1.0 ETH |
-| TRX | sun | 6 | "1000000" = 1.000000 TRX |
-| SOL | lamport | 9 | "1000000000" = 1.000000000 SOL |
-| BNB | jager | 8 | "100000000" = 1.00000000 BNB |
-| DOGE | koinu | 8 | "100000000" = 1.00000000 DOGE |
-
-### Precision Notes
-
-1. **Validation**: Amounts exceeding supported precision return `INVALID_AMOUNT`
-2. **Exchange Rate**: System handles precision conversion for fiat-to-crypto
-3. **Refund**: Refund amount precision must match original transaction
-4. **Minimum Amount**: Each currency has minimum transaction amount per merchant config
+- For dynamic on-chain settlement, both `amount.chain` and `amount.chainAddress` are required. Use a network and receiving address for the merchant's configured settlement currency. `amount.currency` identifies the transaction currency and may differ from the settlement currency.
+- Use the chain code available in your site's configuration. The table lists network examples.
 
 ---
 
@@ -184,21 +143,6 @@ Scene codes are based on MCC (Merchant Category Code) industry categories.
 ### Testing Recommendations
 
 1. **Full Flow Testing**: Complete sign → deduction → refund → unsign flow
-2. **Exception Simulation**: Use special amounts to trigger states
+2. **Failure Scenarios**: Test with an insufficient payer balance or a refund amount above the remaining refundable amount. Check the returned `retCode` against the [error code reference](error-codes).
 3. **Webhook Verification**: Ensure correct webhook handling
 4. **Signature Verification**: Verify signature implementation
-
-### Special Amount Triggers
-
-| Amount (Minimum Unit) | Triggered Status | Description |
-|:----------------------|:-----------------|:------------|
-| Ends with `01` | SUCCESS | Immediate success |
-| Ends with `02` | PROCESSING | Stays processing |
-| Ends with `03` | FAILED | Balance insufficient |
-| Ends with `04` | TIMEOUT | Simulates timeout |
-| Ends with `99` | RISK_REJECT | Triggers risk control |
-
-**Examples:**
-- Amount `100001` → Returns SUCCESS immediately
-- Amount `100002` → Stays PROCESSING, wait for notification
-- Amount `100003` → Returns FAILED with BALANCE_NOT_ENOUGH

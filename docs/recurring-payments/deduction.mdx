@@ -23,11 +23,11 @@ Execute automatic deduction from user's account using a signed agreement. This i
 | outTradeNo | string | **Yes** | Merchant order number (unique) |
 | sceneCode | string | **Yes** | [Scene code](appendix#scene-codes) - Supports 17 scenarios including TAXI, PARKING, SUBSCRIPTION, FOOD, ENTERTAINMENT, EDUCATION, etc. |
 | amount | object | **Yes** | Deduction amount |
-| amount.total | string | **Yes** | Amount (minimum unit) |
+| amount.total | string | **Yes** | Decimal amount in the specified currency, such as `"23.50"` for 23.50 USDT |
 | amount.currency | string | **Yes** | Currency code |
 | amount.currencyType | string | **Yes** | `FIAT` or `CRYPTO` |
-| amount.chain | string | No | Chain network (required in dynamic chain settlement mode, e.g., BSC, TRX, ARBI, LTC, SOL, ETH, TON, APTOS) |
-| amount.chainAddress | string | No | Chain address (required in dynamic chain settlement mode) |
+| amount.chain | string | Conditional | Network for the merchant's settlement currency. Required for [dynamic on-chain settlement](appendix#chain-network-list). |
+| amount.chainAddress | string | Conditional | Receiving address on the settlement network. Required for dynamic on-chain settlement. |
 | orderInfo | object | **Yes** | Order information |
 | orderInfo.orderTitle | string | **Yes** | Order title (displayed to user) |
 | orderInfo.orderDesc | string | No | Order description |
@@ -55,18 +55,16 @@ Execute automatic deduction from user's account using a signed agreement. This i
 |:----------|:-----|:------------|
 | retCode | int | Response code |
 | retMsg | string | Response message |
-| result | object | Response data |
-| result.orderNo | string | Platform order number |
+| result | object | Current order details when `retCode` is `20000` |
 | result.tradeNo | string | Platform trade number |
 | result.outTradeNo | string | Merchant order number |
 | result.status | string | Transaction status: `PROCESSING` / `SUCCESS` / `FAILED` / `TIMEOUT` |
 | result.amount | object | Requested amount |
-| result.cryptoPayment | object | Actual crypto payment info (for fiat orders) |
-| result.cryptoPayment.currency | string | Cryptocurrency (e.g., USDT) |
-| result.cryptoPayment.amount | string | Cryptocurrency amount |
-| result.cryptoPayment.chain | string | Chain network (e.g., BSC, TRX, ARBI, LTC, SOL, ETH, TON, APTOS) |
-| result.cryptoPayment.exchangeRate | string | Exchange rate |
-| result.cryptoPayment.rateTime | string | Rate lock time |
+| result.amount.total | string | Amount in the transaction currency as a decimal string |
+| result.cryptoPayment | object | Downstream payment information, present once a downstream order number is available |
+| result.cryptoPayment.transOrderNo | string | Downstream payment order number |
+| result.cryptoPayment.currency | string | Transaction currency from `amount.currency` |
+| result.cryptoPayment.chain | string | Chain from `amount.chain`, when provided |
 | result.payTime | string | Payment time (on success) |
 | result.failureReason | string | Failure reason (on failure) |
 
@@ -93,7 +91,7 @@ Authorization: Bearer {access_token}
   "outTradeNo": "ORDER20260107001",
   "sceneCode": "SUBSCRIPTION",
   "amount": {
-    "total": "2350",
+    "total": "23.50",
     "currency": "USDT",
     "currencyType": "CRYPTO",
     "chain": "TRC20"
@@ -128,7 +126,7 @@ Authorization: Bearer {access_token}
   "outTradeNo": "ORDER20260107002",
   "sceneCode": "TAXI",
   "amount": {
-    "total": "10000",
+    "total": "100.00",
     "currency": "USD",
     "currencyType": "FIAT"
   },
@@ -165,14 +163,18 @@ Authorization: Bearer {access_token}
   "retCode": 20000,
   "retMsg": "Success",
   "result": {
-    "orderNo": "ORD202601070001",
     "tradeNo": "PAY202601070001",
     "outTradeNo": "ORDER20260107001",
     "status": "SUCCESS",
     "amount": {
-      "total": "2350",
+      "total": "23.50",
       "currency": "USDT",
       "currencyType": "CRYPTO",
+      "chain": "TRC20"
+    },
+    "cryptoPayment": {
+      "transOrderNo": "TX202601070001",
+      "currency": "USDT",
       "chain": "TRC20"
     },
     "payTime": "2026-01-07T10:30:00Z"
@@ -180,28 +182,24 @@ Authorization: Bearer {access_token}
 }
 ```
 
-### Fiat Order Success (with Crypto Payment)
+### Fiat Order Success
 
 ```json
 {
   "retCode": 20000,
   "retMsg": "Success",
   "result": {
-    "orderNo": "ORD202601070002",
     "tradeNo": "PAY202601070002",
     "outTradeNo": "ORDER20260107002",
     "status": "SUCCESS",
     "amount": {
-      "total": "10000",
+      "total": "100.00",
       "currency": "USD",
       "currencyType": "FIAT"
     },
     "cryptoPayment": {
-      "currency": "USDT",
-      "amount": "10005.50",
-      "chain": "TRC20",
-      "exchangeRate": "1.00055",
-      "rateTime": "2026-01-07T10:29:55Z"
+      "transOrderNo": "TX202601070002",
+      "currency": "USD"
     },
     "payTime": "2026-01-07T10:30:00Z"
   }
@@ -215,12 +213,11 @@ Authorization: Bearer {access_token}
   "retCode": 20000,
   "retMsg": "Success",
   "result": {
-    "orderNo": "ORD202601070003",
     "tradeNo": "PAY202601070003",
     "outTradeNo": "ORDER20260107003",
     "status": "PROCESSING",
     "amount": {
-      "total": "5000",
+      "total": "50.00",
       "currency": "USDT",
       "currencyType": "CRYPTO",
       "chain": "TRC20"
@@ -229,25 +226,14 @@ Authorization: Bearer {access_token}
 }
 ```
 
-### Deduction Failed
+### Synchronous Deduction Rejection
+
+If a new deduction is rejected for insufficient balance, the response contains `retCode` and `retMsg` and omits `result`.
 
 ```json
 {
-  "retCode": 20000,
-  "retMsg": "Success",
-  "result": {
-    "orderNo": "ORD202601070004",
-    "tradeNo": "PAY202601070004",
-    "outTradeNo": "ORDER20260107004",
-    "status": "FAILED",
-    "amount": {
-      "total": "5000",
-      "currency": "USDT",
-      "currencyType": "CRYPTO",
-      "chain": "TRC20"
-    },
-    "failureReason": "BALANCE_NOT_ENOUGH"
-  }
+  "retCode": 139002003,
+  "retMsg": "Insufficient balance"
 }
 ```
 
@@ -267,7 +253,6 @@ Platform performs the following checks before executing deduction:
 
 ## Notes
 
-1. **Idempotency**: Same `outTradeNo` returns result of first request
+1. A repeated request with the same `outTradeNo` can return the existing order's current status, including `FAILED`, with `retCode: 20000`.
 2. **Async Processing**: `PROCESSING` status requires waiting for webhook or query
 3. **Timeout Handling**: Set 30-second timeout, query if timeout occurs
-4. **Fiat Orders**: User pays with cryptocurrency; `cryptoPayment` shows actual payment details

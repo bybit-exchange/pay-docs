@@ -11,7 +11,7 @@ All API requests must include the following headers:
 | Parameter | Type | Required | Description |
 |:----------|:-----|:---------|:------------|
 | Content-Type | string | Yes | `application/json` |
-| X-Request-Id | string | Yes | Request unique identifier (UUID format), used for idempotency and troubleshooting |
+| X-Request-Id | string | Yes | Unique request identifier for tracing and troubleshooting. Use a UUID v4 such as `550e8400-e29b-41d4-a716-446655440000`. |
 | X-Timestamp | string | Yes | Request timestamp (millisecond Unix timestamp) |
 | X-Signature | string | Yes | Request signature (see [Signature Algorithm](signature)) |
 | Authorization | string | Yes | `Bearer {access_token}` |
@@ -26,9 +26,7 @@ All API requests must include the following headers:
 {
   "retCode": 20000,
   "retMsg": "Success",
-  "result": {
-    // Business data
-  }
+  "result": {}
 }
 ```
 
@@ -37,8 +35,7 @@ All API requests must include the following headers:
 ```json
 {
   "retCode": 40001,
-  "retMsg": "Error description",
-  "result": null
+  "retMsg": "Invalid parameter"
 }
 ```
 
@@ -46,9 +43,9 @@ All API requests must include the following headers:
 
 | Parameter | Type | Description |
 |:----------|:-----|:------------|
-| retCode | int | Response code, `20000` indicates success |
+| retCode | int | `20000` (`SUCCESS`) indicates success. `40001` (`PARAM_INVALID`) indicates an invalid parameter. |
 | retMsg | string | Response message |
-| result | object/null | Response data, `null` on failure |
+| result | object | Response data on success. The service leaves this field unset when a request is rejected. |
 
 ---
 
@@ -87,17 +84,14 @@ All API requests must include the following headers:
 
 ## Idempotency
 
-Idempotency is guaranteed through business unique indexes:
+The APIs use business identifiers scoped to `merchantId` to identify repeated submissions. Behavior depends on the endpoint.
 
-| Business Scenario | Idempotency Key | Unique Index |
-|:------------------|:----------------|:-------------|
-| Sign Request | externalAgreementNo | (merchantId, externalAgreementNo) |
-| Deduction Order | outTradeNo | (merchantId, outTradeNo) |
-| Refund Request | outRefundNo | (merchantId, outRefundNo) |
-
-**Notes:**
-- `X-Request-Id` format requirement: UUID v4, e.g., `550e8400-e29b-41d4-a716-446655440000`
-- Repeated requests with the same merchant order number return the result of the first request
+| Endpoint | Merchant identifier | Behavior when the identifier already exists |
+|:---------|:--------------------|:--------------------------------------------|
+| [Sign Request](sign-request) | `externalAgreementNo` | After request validation, returns the existing sign request with `20000` |
+| [Pay with Sign](pay-with-sign) | `signParams.externalAgreementNo`, `payParams.outTradeNo` | Rejects a duplicate agreement number with `139001014` in Sign + Pay mode, or a duplicate order number with `139002006` in either mode |
+| [Agreement Deduction](deduction) | `outTradeNo` | After checking the agreement and merchant quota, reuses the existing order. A `PROCESSING` order without a downstream transaction number can resume processing. |
+| [Deduction Refund](refund) | `outRefundNo` | Returns the current status of the existing refund |
 
 ---
 
@@ -112,10 +106,7 @@ Idempotency is guaranteed through business unique indexes:
 | Deduction Refund | 30 seconds | May involve on-chain operations |
 | Query APIs | 10 seconds | Sync return query result |
 
-**Timeout Handling:**
-- After timeout, call query API to confirm actual status
-- Deduction/refund timeout does not mean failure
-- Confirm final status through query or async notification
+After a timeout, use the original identifiers to [query the agreement](query-agreement) or [query the transaction or refund](query-transaction). Confirm the outcome through a query or the corresponding webhook before submitting a new order or refund with a different identifier.
 
 ---
 
@@ -129,9 +120,7 @@ Idempotency is guaranteed through business unique indexes:
 
 ### Same Order Repeated Requests
 
-- Requests with same `outTradeNo` are treated as the same transaction
-- After first request succeeds, repeated requests return the first result (idempotent)
-- After first request fails, use a new `outTradeNo` to retry
+For an existing deduction, keep its original `outTradeNo` when checking its status or retrying the same order. If the existing deduction reaches `FAILED` and you intend to create a new order, use a new `outTradeNo`.
 
 ---
 

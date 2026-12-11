@@ -105,13 +105,12 @@ Authorization: Bearer {access_token}
 }
 ```
 
-### Agreement Not Exist
+### Agreement Does Not Exist
 
 ```json
 {
-  "retCode": 40003,
-  "retMsg": "Agreement does not exist",
-  "result": null
+  "retCode": 139001001,
+  "retMsg": "Agreement does not exist"
 }
 ```
 
@@ -119,9 +118,8 @@ Authorization: Bearer {access_token}
 
 ```json
 {
-  "retCode": 40004,
-  "retMsg": "Agreement already unsigned, no need to repeat",
-  "result": null
+  "retCode": 139001005,
+  "retMsg": "Invalid agreement status"
 }
 ```
 
@@ -143,3 +141,4 @@ Authorization: Bearer {access_token}
 2. **Refund Allowed**: Existing successful transactions can still be refunded after unsign
 3. **Allowed States**: Only `SIGNED` and `SUSPENDED` agreements can be unsigned
 4. **Webhook Notification**: Platform sends unsign notification to merchant after unsign
+5. If an unsign request times out, use [Query Agreement](query-agreement) to confirm the state. A repeated request for an already `UNSIGNED` agreement returns `139001005`, which also applies to other statuses that cannot be unsigned.

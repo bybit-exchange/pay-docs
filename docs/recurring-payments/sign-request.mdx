@@ -20,10 +20,10 @@ Create a sign request to initiate the agreement signing process. Returns a QR co
 | agreementType | string | **Yes** | Sign type: `CYCLE` (periodic deduction) / `NON_CYCLE` (non-periodic deduction) / `SINGLE` (single authorization) |
 | sceneCode | string | **Yes** | [Scene code](appendix#scene-codes) - Supports 17 scenarios including TAXI, PARKING, SUBSCRIPTION, FOOD, ENTERTAINMENT, EDUCATION, etc. |
 | productCode | string | **Yes** | Product code (assigned by platform) |
-| externalAgreementNo | string | **Yes** | Merchant agreement number (unique) |
+| externalAgreementNo | string | **Yes** | Merchant agreement number, unique per merchant |
 | notifyUrl | string | **Yes** | Sign result webhook URL |
 | merchantUserId | string | No | Merchant-side user ID (optional, used for merchant internal user association. If not provided, agreement will only be bound to platform userId) |
-| signValidTime | string | No | Sign validity period (ISO8601 format, must be at least 24 hours after current time) |
+| signValidTime | string | No | Agreement expiration time in ISO 8601 with a time zone. If provided, it must be more than 24 hours after the current time. |
 | singleLimit | object | No | Single transaction limit |
 | singleLimit.amount | string | Conditional | Limit amount (required if singleLimit provided) |
 | singleLimit.currency | string | Conditional | Currency code |
@@ -76,6 +76,7 @@ Authorization: Bearer {access_token}
   "agreementType": "CYCLE",
   "merchantUserId": "merchant_user_123",
   "sceneCode": "SUBSCRIPTION",
+  "productCode": "PROD_001",
   "externalAgreementNo": "MERCHANT_AGR_001",
   "notifyUrl": "https://merchant.com/notify/sign"
 }
@@ -148,13 +149,14 @@ Authorization: Bearer {access_token}
 }
 ```
 
-### Failure Response
+### Invalid `signValidTime` Format
+
+This response applies if `signValidTime` is `invalid-date` in an otherwise valid request.
 
 ```json
 {
   "retCode": 40001,
-  "retMsg": "Parameter error: externalAgreementNo already exists",
-  "result": null
+  "retMsg": "Invalid date format for sign_valid_time: invalid-date. Expected ISO8601 format with timezone."
 }
 ```
 
@@ -175,4 +177,4 @@ Authorization: Bearer {access_token}
 1. **User Identity Mapping**: `merchantUserId` is optional and can be used to establish mapping between merchant's user system and Bybit platform. If not provided, agreement will only be bound to platform userId
 2. **Limit Configuration**: If not provided, platform default limits apply
 3. **Sign Expiration**: Default 30 minutes, can be extended up to 24 hours
-4. **Idempotency**: Same `externalAgreementNo` returns existing sign request result
+4. After request validation, repeating a sign request with the same `merchantId` and `externalAgreementNo` returns `20000` with the existing `signOrderId` and its original `expireTime`. Use a new `externalAgreementNo` to create a new sign request.

@@ -23,11 +23,11 @@ Initiate refund for a successful deduction transaction. Supports full and partia
 | outTradeNo | string | Either | Merchant order number |
 | outRefundNo | string | **Yes** | Merchant refund number (unique) |
 | refundAmount | object | **Yes** | Refund amount |
-| refundAmount.total | string | **Yes** | Refund amount (minimum unit) |
+| refundAmount.total | string | **Yes** | Decimal amount in the original transaction currency, such as `"10.00"` for 10.00 USDT |
 | refundAmount.currency | string | **Yes** | Currency code |
 | refundAmount.currencyType | string | **Yes** | `FIAT` or `CRYPTO` |
 | refundReason | string | No | Refund reason |
-| notifyUrl | string | **Yes** | Refund result webhook URL |
+| notifyUrl | string | **Yes** | Notification URL required in the request. The refund result is sent to the original payment's notification URL. |
 
 :::info
 Either `tradeNo` or `outTradeNo` must be provided.
@@ -41,12 +41,13 @@ Either `tradeNo` or `outTradeNo` must be provided.
 |:----------|:-----|:------------|
 | retCode | int | Response code |
 | retMsg | string | Response message |
-| result | object | Response data |
+| result | object | Current refund details when `retCode` is `20000` |
 | result.refundNo | string | Platform refund number |
 | result.outRefundNo | string | Merchant refund number |
 | result.tradeNo | string | Original trade number |
 | result.status | string | Refund status: `PROCESSING` / `SUCCESS` / `FAILED` |
 | result.refundAmount | object | Refund amount |
+| result.refundAmount.total | string | Refund amount in the original transaction currency as a decimal string |
 | result.refundTime | string | Refund success time (on success) |
 | result.failureReason | string | Failure reason (on failure) |
 
@@ -72,12 +73,12 @@ Authorization: Bearer {access_token}
   "tradeNo": "PAY202601070001",
   "outRefundNo": "REFUND20260107001",
   "refundAmount": {
-    "total": "2350",
+    "total": "23.50",
     "currency": "USDT",
     "currencyType": "CRYPTO"
   },
   "refundReason": "User requested cancellation",
-  "notifyUrl": "https://merchant.com/notify/refund"
+  "notifyUrl": "https://merchant.com/notify/pay"
 }
 ```
 
@@ -96,15 +97,15 @@ Authorization: Bearer {access_token}
   "merchantId": "M123456789",
   "userId": "U_123456789",
   "agreementType": "CYCLE",
-  "outTradeNo": "ORDER20260107001",
+  "outTradeNo": "ORDER20260107005",
   "outRefundNo": "REFUND20260107002",
   "refundAmount": {
-    "total": "1000",
+    "total": "10.00",
     "currency": "USDT",
     "currencyType": "CRYPTO"
   },
   "refundReason": "Partial service not provided",
-  "notifyUrl": "https://merchant.com/notify/refund"
+  "notifyUrl": "https://merchant.com/notify/pay"
 }
 ```
 
@@ -124,7 +125,7 @@ Authorization: Bearer {access_token}
     "tradeNo": "PAY202601070001",
     "status": "SUCCESS",
     "refundAmount": {
-      "total": "2350",
+      "total": "23.50",
       "currency": "USDT",
       "currencyType": "CRYPTO"
     },
@@ -142,10 +143,10 @@ Authorization: Bearer {access_token}
   "result": {
     "refundNo": "RF202601070002",
     "outRefundNo": "REFUND20260107002",
-    "tradeNo": "PAY202601070001",
+    "tradeNo": "PAY202601070005",
     "status": "PROCESSING",
     "refundAmount": {
-      "total": "1000",
+      "total": "10.00",
       "currency": "USDT",
       "currencyType": "CRYPTO"
     }
@@ -153,24 +154,14 @@ Authorization: Bearer {access_token}
 }
 ```
 
-### Refund Failed
+### Refund Amount Exceeds the Refundable Amount
+
+The API rejects a new request that exceeds the remaining refundable amount before creating a refund order. The response omits `result`.
 
 ```json
 {
-  "retCode": 20000,
-  "retMsg": "Success",
-  "result": {
-    "refundNo": "RF202601070003",
-    "outRefundNo": "REFUND20260107003",
-    "tradeNo": "PAY202601070001",
-    "status": "FAILED",
-    "refundAmount": {
-      "total": "5000",
-      "currency": "USDT",
-      "currencyType": "CRYPTO"
-    },
-    "failureReason": "REFUND_AMOUNT_EXCEED"
-  }
+  "retCode": 139003001,
+  "retMsg": "Refund amount exceeds refundable amount"
 }
 ```
 
@@ -178,7 +169,7 @@ Authorization: Bearer {access_token}
 
 ## Refund Rules
 
-1. **Refundable Amount**: Cannot exceed original transaction amount minus already refunded amount
+1. The refund amount cannot exceed the original transaction amount minus successful refunds.
 2. **Multiple Refunds**: Same transaction supports multiple partial refunds
 3. **Quota Restoration**: Used agreement quota is restored after successful refund
 4. **Agreement State**: Refund is allowed even after agreement is unsigned/expired
@@ -187,18 +178,17 @@ Authorization: Bearer {access_token}
 
 ## Error Scenarios
 
-| Error Code | Description | Handling |
-|:-----------|:------------|:---------|
-| REFUND_AMOUNT_EXCEED | Refund amount exceeds refundable amount | Check refunded amount |
-| REFUND_NOT_ALLOW | Transaction status does not support refund | Transaction must be successful |
-| REFUND_PROCESSING | Another refund is in progress | Wait for completion |
-| TRADE_NOT_EXIST | Original transaction not found | Check trade number |
+| `retCode` | Error Name | Description | Handling |
+|:----------|:-----------|:------------|:---------|
+| `139003001` | `REFUND_AMOUNT_EXCEED` | Refund amount exceeds the refundable amount | Check the remaining refundable amount |
+| `139002004` | `TRADE_STATUS_INVALID` | The original transaction is in a status that does not allow a refund | Submit a new refund only for a transaction in `SUCCESS` |
+| `139002001` | `TRADE_NOT_EXIST` | Original transaction not found | Check the trade number |
 
 ---
 
 ## Notes
 
-1. **Idempotency**: Same `outRefundNo` returns result of first request
+1. Repeating a request with the same `outRefundNo` returns the existing refund's current status, including `PROCESSING`, with `retCode: 20000`.
 2. **Currency Matching**: Refund currency must match original transaction currency
 3. **Async Processing**: `PROCESSING` status requires waiting for webhook or query
 4. **Timeout Handling**: Set 30-second timeout, query if timeout occurs

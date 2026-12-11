@@ -44,7 +44,7 @@ Query deduction transaction and refund record lists under an agreement with pagi
 | result.tradeList[].outTradeNo | string | Merchant order number |
 | result.tradeList[].status | string | Transaction status: `PROCESSING` / `SUCCESS` / `FAILED` / `TIMEOUT` |
 | result.tradeList[].amount | object | Merchant requested amount |
-| result.tradeList[].amount.total | string | Amount (minimum unit) |
+| result.tradeList[].amount.total | string | Amount in the transaction currency as a decimal string |
 | result.tradeList[].amount.currency | string | Currency code |
 | result.tradeList[].amount.currencyType | string | Currency type: `FIAT` / `CRYPTO` |
 | result.tradeList[].amount.chain | string | Chain network |
@@ -57,7 +57,7 @@ Query deduction transaction and refund record lists under an agreement with pagi
 | result.refundList[].tradeNo | string | Original trade number |
 | result.refundList[].status | string | Refund status: `PROCESSING` / `SUCCESS` / `FAILED` / `TIMEOUT` |
 | result.refundList[].refundAmount | object | Refund amount |
-| result.refundList[].refundAmount.total | string | Refund amount (minimum unit) |
+| result.refundList[].refundAmount.total | string | Refund amount in the original transaction currency as a decimal string |
 | result.refundList[].refundAmount.currency | string | Currency code |
 | result.refundList[].refundAmount.currencyType | string | Currency type: `FIAT` / `CRYPTO` |
 | result.refundList[].refundTime | string | Refund success time |
@@ -124,7 +124,7 @@ Authorization: Bearer {access_token}
         "outTradeNo": "ORDER20260107001",
         "status": "SUCCESS",
         "amount": {
-          "total": "2350",
+          "total": "23.50",
           "currency": "USDT",
           "currencyType": "CRYPTO",
           "chain": "TRC20"
@@ -155,7 +155,7 @@ Authorization: Bearer {access_token}
         "tradeNo": "PAY202601070001",
         "status": "SUCCESS",
         "refundAmount": {
-          "total": "2350",
+          "total": "23.50",
           "currency": "USDT",
           "currencyType": "CRYPTO"
         },

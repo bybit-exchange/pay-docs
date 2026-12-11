@@ -8,20 +8,14 @@ sidebar_position: 6
 
 POST `/v5/pay/agreement/pay-with-sign`
 
-Complete both agreement signing and deduction payment in a single API call. This API supports two modes: Sign + Pay (for first-time users) and Pay Only (using existing agreement).
+Create a sign request and a deduction order, or create a deduction order under an existing agreement.
 
 ---
 
 ## Feature Description
 
-This API supports merchants to complete both agreement signing and deduction payment in a single call. Signing is optional, merchants can choose:
-
-1. **Sign + Pay Mode**: Pass sign parameters, system creates agreement first, then executes deduction immediately after successful signing
-2. **Pay Only Mode**: Do not pass sign parameters, only pass existing `agreementNo`, execute deduction directly based on signed agreement
-
-**Applicable Scenarios**:
-- First payment scenario: Complete both signing and first payment in one step when user uses the service for the first time
-- Quick payment scenario: Simplify merchant integration, reduce API call count
+- **Sign + Pay** creates a sign request and a deduction order. The user confirms both at checkout.
+- **Pay Only** uses an existing `payParams.agreementNo` and creates a local deduction order in `PROCESSING`. The call returns only the payment result and defers downstream payment execution. Use [Agreement Deduction](deduction) to initiate a direct deduction under a signed agreement.
 
 ---
 
@@ -33,10 +27,10 @@ This API supports merchants to complete both agreement signing and deduction pay
 | agreementType | string | **Yes** | Sign type: `CYCLE` / `NON_CYCLE` / `SINGLE` |
 | signParams | object | No | Sign parameters (required for first sign + payment) |
 | signParams.sceneCode | string | Conditional | [Scene code](appendix#scene-codes) (required when passing signParams) |
-| signParams.externalAgreementNo | string | Conditional | Merchant agreement number (required when passing signParams, unique) |
+| signParams.externalAgreementNo | string | Conditional | Merchant agreement number, unique per merchant and required when passing `signParams` |
 | signParams.merchantUserId | string | No | Merchant-side user ID (optional, used for merchant internal user association) |
-| signParams.productCode | string | No | Product code, assigned by platform |
-| signParams.signValidTime | string | No | Sign validity period, ISO8601 format |
+| signParams.productCode | string | Conditional | Product code assigned by the platform. Required when passing `signParams`. |
+| signParams.signValidTime | string | No | Agreement expiration time in ISO 8601 with a time zone. If provided, it must be more than 24 hours after the current time. |
 | signParams.singleLimit | object | No | Single transaction limit configuration |
 | signParams.singleLimit.amount | string | Conditional | Limit amount (required when passing singleLimit) |
 | signParams.singleLimit.currency | string | Conditional | Currency code (required when passing singleLimit) |
@@ -56,14 +50,14 @@ This API supports merchants to complete both agreement signing and deduction pay
 | signParams.extraParams | string | No | Extension parameters (JSON string) |
 | payParams | object | **Yes** | Deduction payment parameters |
 | payParams.agreementNo | string | Conditional | Platform agreement number (required when not passing signParams) |
-| payParams.outTradeNo | string | **Yes** | Merchant order number (unique) |
+| payParams.outTradeNo | string | **Yes** | Merchant order number, unique per merchant |
 | payParams.sceneCode | string | **Yes** | [Scene code](appendix#scene-codes) |
 | payParams.amount | object | **Yes** | Deduction amount |
-| payParams.amount.total | string | **Yes** | Amount (minimum unit) |
+| payParams.amount.total | string | **Yes** | Amount in the specified currency as a decimal string. Use the configured precision for that currency. |
 | payParams.amount.currency | string | **Yes** | Currency code |
 | payParams.amount.currencyType | string | **Yes** | `FIAT` or `CRYPTO` |
-| payParams.amount.chain | string | No | Chain network (required in dynamic chain settlement mode, e.g., BSC, TRX, ARBI, LTC, SOL, ETH, TON, APTOS) |
-| payParams.amount.chainAddress | string | No | Chain address (required in dynamic chain settlement mode) |
+| payParams.amount.chain | string | Conditional | Network for the merchant's settlement currency. Required for [dynamic on-chain settlement](appendix#chain-network-list). |
+| payParams.amount.chainAddress | string | Conditional | Receiving address on the settlement network. Required for dynamic on-chain settlement. |
 | payParams.orderInfo | object | **Yes** | Order information |
 | payParams.orderInfo.orderTitle | string | **Yes** | Order title |
 | payParams.orderInfo.orderDesc | string | No | Order description |
@@ -101,23 +95,16 @@ This API supports merchants to complete both agreement signing and deduction pay
 | result.signResult.validTime | string | Agreement validity period |
 | result.signResult.signUrl | string | Sign page URL (for H5 redirect) |
 | result.signResult.qrCode | string | Sign QR code content (for user App scan) |
-| result.signResult.qrCodeUrl | string | Sign QR code image URL |
+| result.signResult.qrCodeUrl | string | Sign QR code image URL, if available |
 | result.signResult.expireTime | string | Sign link/QR code expiration time |
 | result.payResult | object | Deduction result |
 | result.payResult.tradeNo | string | Platform transaction number |
 | result.payResult.outTradeNo | string | Merchant order number |
 | result.payResult.status | string | Transaction status: `PROCESSING`/`SUCCESS`/`FAILED`/`TIMEOUT` |
 | result.payResult.amount | object | Merchant requested amount |
-| result.payResult.amount.total | string | Amount (minimum unit) |
+| result.payResult.amount.total | string | Amount in the specified currency as a decimal string |
 | result.payResult.amount.currency | string | Currency code |
 | result.payResult.amount.currencyType | string | Currency type: `FIAT` / `CRYPTO` |
-| result.payResult.cryptoPayment | object | User's actual cryptocurrency payment info (for fiat orders) |
-| result.payResult.cryptoPayment.currency | string | Cryptocurrency currency |
-| result.payResult.cryptoPayment.amount | string | Cryptocurrency amount |
-| result.payResult.cryptoPayment.chain | string | Chain network (e.g., BSC, TRX, ARBI, LTC, SOL, ETH, TON, APTOS) |
-| result.payResult.cryptoPayment.exchangeRate | string | Exchange rate |
-| result.payResult.cryptoPayment.rateTime | string | Rate lock time |
-| result.payResult.cryptoPayment.transOrderNo | string | Downstream deduction transaction number |
 | result.payResult.payTime | string | Payment success time (empty before success) |
 | result.payResult.failureReason | string | Failure reason (returned on failure) |
 
@@ -136,7 +123,7 @@ This API supports merchants to complete both agreement signing and deduction pay
     "externalAgreementNo": "MERCHANT_AGR_001",
     "signValidTime": "2026-12-23T10:30:00Z",
     "singleLimit": {
-      "amount": "100000",
+      "amount": "100.00",
       "currency": "USDT",
       "currencyType": "CRYPTO",
       "chain": "TRC20"
@@ -144,7 +131,7 @@ This API supports merchants to complete both agreement signing and deduction pay
     "periodLimits": [
       {
         "periodType": "DAY",
-        "amount": "500000",
+        "amount": "500.00",
         "currency": "USDT",
         "currencyType": "CRYPTO",
         "chain": "TRC20"
@@ -156,7 +143,7 @@ This API supports merchants to complete both agreement signing and deduction pay
     "outTradeNo": "TAXI20231223001",
     "sceneCode": "TAXI",
     "amount": {
-      "total": "2350",
+      "total": "23.50",
       "currency": "USDT",
       "currencyType": "CRYPTO",
       "chain": "TRC20"
@@ -183,7 +170,7 @@ This API supports merchants to complete both agreement signing and deduction pay
   "retMsg": "Success",
   "result": {
     "signResult": {
-      "agreementNo": null,
+      "agreementNo": "AGR202312230001",
       "externalAgreementNo": "MERCHANT_AGR_001",
       "signOrderId": "SIGN202312230001",
       "status": "INIT",
@@ -191,15 +178,14 @@ This API supports merchants to complete both agreement signing and deduction pay
       "validTime": "2026-12-23T10:30:00Z",
       "signUrl": "https://pay.example.com/sign?token=xxx",
       "qrCode": "https://pay.example.com/sign?token=xxx",
-      "qrCodeUrl": "https://pay.example.com/qr/SIGN202312230001.png",
       "expireTime": "2023-12-23T11:00:00Z"
     },
     "payResult": {
-      "tradeNo": null,
+      "tradeNo": "PAY202312230001",
       "outTradeNo": "TAXI20231223001",
-      "status": "PENDING",
+      "status": "PROCESSING",
       "amount": {
-        "total": "2350",
+        "total": "23.50",
         "currency": "USDT",
         "currencyType": "CRYPTO",
         "chain": "TRC20"
@@ -211,11 +197,7 @@ This API supports merchants to complete both agreement signing and deduction pay
 }
 ```
 
-**Notes**:
-- `signResult.status = "INIT"` - Sign request created, waiting for user scan
-- `payResult.status = "PENDING"` - Payment order created, waiting for sign completion to auto-execute
-- Merchant should display `qrCodeUrl` or `signUrl` for user to scan
-- Final result returned via Webhook async notification
+The sign request starts in `INIT` and the deduction order starts in `PROCESSING`. Send the user to `signUrl` or display a QR code generated from `qrCode` so the user can confirm at checkout.
 
 ---
 
@@ -230,7 +212,7 @@ This API supports merchants to complete both agreement signing and deduction pay
     "outTradeNo": "TAXI20231223002",
     "sceneCode": "TAXI",
     "amount": {
-      "total": "3500",
+      "total": "35.00",
       "currency": "USDT",
       "currencyType": "CRYPTO",
       "chain": "TRC20"
@@ -252,13 +234,12 @@ This API supports merchants to complete both agreement signing and deduction pay
   "retCode": 20000,
   "retMsg": "Success",
   "result": {
-    "signResult": null,
     "payResult": {
       "tradeNo": "PAY202312230002",
       "outTradeNo": "TAXI20231223002",
       "status": "PROCESSING",
       "amount": {
-        "total": "3500",
+        "total": "35.00",
         "currency": "USDT",
         "currencyType": "CRYPTO",
         "chain": "TRC20"
@@ -270,42 +251,23 @@ This API supports merchants to complete both agreement signing and deduction pay
 }
 ```
 
-**Notes**:
-- `signResult = null` - No sign initiated, using existing agreement
-- `payResult.status = "PROCESSING"` - Deduction payment processing
-- Final result returned via Webhook async notification
+A successful response populates `result.payResult` only. An unknown agreement number or one belonging to a different merchant returns `139001001` (`Agreement does not exist`).
 
 ---
 
 ## Important Notes
 
-### Async Flow
-- Signing requires user scan confirmation, it's an async flow
-- Sync response returns sign QR code and initial status (`INIT`/`PENDING`)
-- Final result returned via Webhook async notification
+### Sign + Pay at Checkout
 
-### Business Flow
-1. Call API → Returns sign QR code
-2. Merchant displays QR code → User scans with App
-3. User completes sign → System auto-triggers deduction
-4. Webhook notification → Returns sign and payment results
+On success, the platform sends separate agreement and payment notifications to `signNotifyUrl` and `payNotifyUrl`. If the user rejects signing or the sign-and-pay flow fails at checkout, the platform sends only the corresponding agreement notification.
 
-### Result Processing
-- Results returned separately in `signResult` and `payResult`
-- If sign fails, deduction not executed, `payResult` is `null`
-- If sign succeeds, user completes payment in app until success
+### Duplicate Requests
 
-### Webhook Notification Strategy
-- Sign result and payment result are sent as **independent notifications** to their respective notify URLs
-- Sign result (success/rejected/failed) sent to `signNotifyUrl`
-- Payment result (success/failed) sent to `payNotifyUrl`
-- If user rejects sign, only sign rejected notification is sent, deduction will not be executed
-- If sign fails (system error), only sign failed notification is sent, deduction will not be executed
+The API checks identifiers within the same merchant. In Sign + Pay mode, it checks `externalAgreementNo` before `outTradeNo`.
 
-### Idempotency Guarantee
-- Idempotency guaranteed through `externalAgreementNo` for signing
-- Idempotency guaranteed through `outTradeNo` for payment
+| Duplicate identifier | `retCode` | `retMsg` |
+|:---------------------|:----------|:---------|
+| `signParams.externalAgreementNo` in Sign + Pay mode | `139001014` | External agreement number already exists |
+| `payParams.outTradeNo` in either mode | `139002006` | Out trade number already exists |
 
-### Optional Signing
-- When `signParams` is empty, must pass existing agreement number in `payParams.agreementNo`
-- When using existing agreement, no scan needed, direct deduction execution
+If a request times out or returns a duplicate code, check the existing records with [Query Agreement](query-agreement) or [Query Transaction](query-transaction) using the original merchant identifiers.
