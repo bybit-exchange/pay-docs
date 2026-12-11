@@ -5,7 +5,44 @@ sidebar_position: 3
 ---
 ### Authentication
 - Share the IP whitelist with each other;
-- Bybit Pay will encrypt the callbacks via RSA_SHA256. Partners can provide the public key, sign date put in result head. For details, please see [Signature Algorithm](#signature-algorithm)
+- Bybit Pay signs Webhook callbacks using **SHA256withRSA (RSA PKCS#1 v1.5 with SHA-256)**. The merchant verifies the signature using the corresponding public key. For details, please see [Signature Algorithm](#signature-algorithm).
+
+### Merchant-specific Webhook RSA Key
+
+A merchant-specific Webhook RSA key is optional. The Key Management page provides two independent key types:
+
+| Key Type | Purpose | How It Is Used |
+|:---|:---|:---|
+| `RSA_1024_WEBHOOK` | Sign and verify Webhook callbacks | Bybit Pay signs the callback with the private key, and the merchant verifies it with the public key copied from the Merchant Portal. |
+| `AES_256` | Encrypt Payout to Card data | The merchant encrypts card data before sending it to Bybit Pay. It is not used for Webhook signing. |
+
+- If `RSA_1024_WEBHOOK` has not been created, callbacks are signed with the Bybit Pay platform key.
+- Once `RSA_1024_WEBHOOK` is created, it takes effect immediately and subsequent callbacks are signed with the merchant-specific key.
+- After `RSA_1024_WEBHOOK` is deleted, subsequent callbacks immediately return to the Bybit Pay platform key.
+
+`RSA_1024_WEBHOOK` uses exactly the same **SHA256withRSA (RSA PKCS#1 v1.5 with SHA-256)** algorithm as the Bybit Pay platform key. Only the RSA key pair becomes merchant-specific. The signed content, HTTP headers, Base64 encoding, RSA key size, and single-line public key format remain unchanged. API request signing is not affected.
+
+#### Create the Key
+
+1. Sign in to the Bybit Pay Merchant Portal.
+1. Open [Key Management](https://www.bybit.com/en/bybitpay/psp/dashboard/key-management/).
+1. Click **Create new key**.
+1. Select `RSA_1024_WEBHOOK`, enter a key name, and confirm the creation.
+1. Copy the displayed public key and add it to your webhook verifier.
+
+![Merchant-specific Webhook RSA key in Key Management](/img/bybit-pay-webhook-rsa-key-management.png)
+
+:::danger Webhook signing key changes take effect immediately
+Create `RSA_1024_WEBHOOK` only if you need a merchant-specific key and your production verifier is ready. There is no delayed activation.
+
+Creating or deleting this key immediately changes the key used to sign new Webhook callbacks. If your verifier does not accept the correct public key, signature verification will fail and Webhook processing may be interrupted.
+
+- **Create:** Creating `RSA_1024_WEBHOOK` immediately replaces the Bybit Pay platform key for all subsequent callbacks.
+- **Delete:** Deleting `RSA_1024_WEBHOOK` immediately switches subsequent callbacks back to the platform key.
+- **Replace:** Deleting the old key switches signing to the platform key. Creating the new key then switches signing immediately to the new merchant-specific key.
+
+If the verifier does not accept the currently active key, Webhook signature verification will fail and dependent business processing may be interrupted.
+:::
 
 ### HTTP Request
 Method: `POST`<br/> 
@@ -37,6 +74,10 @@ All timestamp fields in webhook callbacks use **Unix timestamp in seconds** (10 
 ### Signature Algorithm
 
 :::info Signature Method
+The signature algorithm is the same for both the Bybit Pay platform key and `RSA_1024_WEBHOOK`: **SHA256withRSA (RSA PKCS#1 v1.5 with SHA-256), using a 1024-bit RSA key**.
+
+When a merchant-specific `RSA_1024_WEBHOOK` key exists, Bybit Pay signs subsequent Webhook callbacks with that private key. Otherwise, Bybit Pay continues to use the platform private key. The merchant must verify each callback with the corresponding public key. The signature input remains `timestamp + raw JSON request body`, and the signature remains Base64-encoded.
+
 Bybit Pay webhook uses **JSON body** for signature calculation. The signature string is constructed by concatenating:
 
 **`timestamp` + `JSON_body`**
@@ -48,7 +89,7 @@ Where:
 **Important**: Do NOT convert the JSON to URL-encoded format. Use the raw JSON string directly.
 :::
 
-#### Sign (Bybit Pay Platform)
+#### Sign (Bybit Pay)
 1. Generate current timestamp (Unix seconds): `timestamp = 1736236800`
 2. Marshal the callback data to JSON string (preserve field order as-is)
 3. Concatenate: `signContent = timestamp + jsonString`
@@ -66,7 +107,7 @@ Where:
    1736236800{"paymentType":"E_COMMERCE","merchantId":"305142568",...}
    ```
 4. Decode the signature from base64
-5. Verify the signature using SHA256 and Bybit's RSA public key
+5. Verify the signature using SHA256 and the corresponding RSA public key
 
 ---
 
@@ -310,3 +351,63 @@ Content-Type: application/json
 - `cancelled`: Order was cancelled
 
 **Note**: Unlike payment orders, the `createdAt` field in broker prefund orders uses **milliseconds** (13 digits), not seconds.
+
+### Auth
+
+Auth reuses the existing Payment Notify webhook. The webhook URL, method, authentication, signature, headers, response, and retry rules remain unchanged.
+The existing `PayOrder` webhook body adds the following fields:
+
+| Field Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `authStatus` | string | Yes | Current authorization status: `SUCCESS`, `REJECTED`, `OVERTIME`, or `EXPIRED`. |
+| `authExpireAt` | string | No | Authorization expiry as a UTC Unix timestamp in milliseconds. Present for `SUCCESS` and for delivery of a previously granted authorization that has since expired. |
+| `customer` | [Auth Customer Fields](data-model/customer#auth-customer-fields) | No | Authorized customer fields. Returned only for `SUCCESS` while the authorization remains valid. |
+| `customer.uid` | string | No | Bybit user UID. |
+| `customer.legalIdNumber` | string | No | Legal identity document number. |
+| `customer.idType` | string | No | Legal identity document type. |
+| `customer.firstName` | string | No | Customer's first name. |
+| `customer.lastName` | string | No | Customer's last name. |
+| `customer.dateOfBirth` | string | No | Date of birth. |
+| `customer.kyc1Country` | string | No | KYC Level 1 country or region code. |
+| `customer.email` | string | No | Email address. |
+| `customer.phone` | string | No | Phone number, including the country calling code when available. |
+| `customer.kyc1CompletionTimeRange` | object | No | [Range of days since KYC Level 1 completion](data-model/customer#kyc-level-1-completion-time-range). |
+
+The `customer` fields follow the same merchant authorization package rules as [Payment Result](payment-result#auth).
+
+The webhook is triggered after authorization reaches `SUCCESS`, `REJECTED`, or `OVERTIME`. `PENDING` does not trigger a merchant webhook. Authorization expiry itself does not trigger an additional webhook; query `/v5/bybitpay/pay_result` for the current status. If delivery or retry of an existing success notification occurs after the authorization has expired, the notification reflects the current `EXPIRED` status and does not include customer fields.
+#### Notify PayOrder demo
+```json
+{
+  "merchantId": "305142568",
+  "clientId": "",
+  "paymentType": "E_COMMERCE",
+  "merchantTradeNo": "auth-20261005-000001",
+  "payId": "01M45AUTHEXAMPLE00000000001",
+  "status": "PAY_SUCCESS",
+  "amount": "0",
+  "currency": "USDT",
+  "currencyType": "crypto",
+  "createTime": 1791178200,
+  "paymentTime": 1791178300,
+  "finishTime": 0,
+  "authStatus": "SUCCESS",
+  "authExpireAt": "1791264700000",
+  "customer": {
+    "uid": "100000001",
+    "legalIdNumber": "P1234567",
+    "idType": "PASSPORT",
+    "firstName": "John",
+    "lastName": "Doe",
+    "dateOfBirth": "1990-01-01",
+    "kyc1Country": "SGP",
+    "email": "john.doe@example.com",
+    "phone": "+65 81234567",
+    "kyc1CompletionTimeRange": {
+      "startDays": 14,
+      "endDays": 45
+    }
+  }
+}
+
+```
