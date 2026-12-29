@@ -1,0 +1,68 @@
+docs/recurring-payments/list-agreements.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 61-64,72-75,83-86
+docs/agreement-payment-api-lark-en.md
+  s_3c7fc73575dbda::t_5fb146ceb9bd72 1926-1929,1931,1933-1934,2638,2692,2696,2703,2713,2769,2780-2781,2801,2806,2821
+  s_3c7fc73575dbda::t_6fafab484cdf3f 2878-2881,2883-2885,2889-2893,2898-2902,2905,2907-2911,2914-2916,2919-2923,2926,2929-2932,2935-2941,2948,2950-2951,2958-2977,2979,2981,3002,3016,3018-3021,3026,3036-3051,3058-3059,3068,3075-3077,3079,3099,3101-3110,3114-3118,3121-3128,3243-3249,3251,3259,3265-3271
+  s_fa0d0b419ca00a::t_8ca1fb751c049a 372,376-380,382-384,424,457,2869-2870,3290,3351
+  s_fa0d0b419ca00a::t_50fb5fc492d660 2637,2654-2671,2679,2682-2683,2687-2691,2725,2746-2768,2775,2778-2779,2782,2786-2797
+  s_fa0d0b419ca00a::t_940c77eff2b53c 381
+  s_fa0d0b419ca00a::t_f01db8fc172560 19,2471,2476,2496,2552-2553,2556,2558,2560,2567,2575,2584-2586,2591,2597-2599,2606,2609-2615,2621-2622,2624-2625,2629-2632,3152,3154,3158-3161,3164,3170-3172,3176-3177,3180,3192-3205,3207,3209-3210,3212,3236-3238
+  s_fa0d0b419ca00a::t_212650965111ed 3162
+  s_3c7fc73575dbda::t_2f7f211be33112 3129
+  s_fa0d0b419ca00a::t_32176b924d1fb4 3239
+docs/recurring-payments/query-transaction.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 100-103,111-114
+docs/recurring-payments/unsign.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 54-57,75-78
+docs/recurring-payments/webhooks/transaction.mdx
+  s_fa0d0b419ca00a::t_a58294243f9970 10
+  s_3c7fc73575dbda::t_fd6dc9c29c830f 9,60-62,89-91,146-148,177-179,234-236
+docs/recurring-payments/webhooks/overview.mdx
+  s_fa0d0b419ca00a::t_a58294243f9970 23-24,38-39,42,93-97,105,110,112-113,115-116,120-121,127-128,135,144-146,151,159,182,188-193,204
+  s_3c7fc73575dbda::t_fd6dc9c29c830f 22,25
+docs/recurring-payments/signature.mdx
+  s_fa0d0b419ca00a::t_26c5540aa72a9b 9-11,17-20,23-24,37-41,46-50,53-54,58-62,68-71,74-75,80,87,89-90,97-116,118,120,155,157-160,175-190,197-198,207,214-216,218,237,239-248,252-263,270,276-280,288-290,294-295,298,313-328,330,354-355,362-365
+docs/recurring-payments/specifications.mdx
+  s_fa0d0b419ca00a::t_f542723e2447fe 9,14-29,70
+docs/recurring-payments/list-transactions.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 79-82,90-93,101-104
+docs/recurring-payments/webhooks/agreement.mdx
+  s_fa0d0b419ca00a::t_a58294243f9970 10
+  s_3c7fc73575dbda::t_fd6dc9c29c830f 9,56-57,98-100,136-138,175-176,213-214,249-250,284-286,329-330
+docs/recurring-payments/refund.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 64-67,91-94
+docs/recurring-payments/pay-with-sign.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 115-123,214-222
+docs/recurring-payments/sign-request.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 69-72,91-94
+docs/recurring-payments/error-codes.mdx
+  s_fa0d0b419ca00a::t_f542723e2447fe 27,101
+docs/recurring-payments/query-agreement.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 54-57
+docs/recurring-payments/deduction.mdx
+  s_3c7fc73575dbda::t_8c196866745bad 81-84,116-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2-bit.2+419f699",
+  "base_commit_sha": "3c25c5885196b50283fea125c62c8e3c61028ef1",
+  "prompts": {},
+  "sessions": {
+    "s_3c7fc73575dbda": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2c079-8178-75e0-8f03-2b5b967b4d02",
+        "model": "unknown"
+      },
+      "human_author": "dawson.hou <dawson.hou@lunarax.io>"
+    },
+    "s_fa0d0b419ca00a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c079-8178-75e0-8f03-2b5b967b4d02",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "dawson.hou <dawson.hou@lunarax.io>"
+    }
+  }
+}
