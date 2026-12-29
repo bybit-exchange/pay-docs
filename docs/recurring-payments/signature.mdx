@@ -6,20 +6,22 @@ sidebar_position: 12
 
 ## Overview
 
-All Agreement Payment APIs use RSA2 (SHA256withRSA) signature for authentication. This system only supports RSA2 signature algorithm.
+Agreement Payment API requests use the same Bybit standard API authentication as [QR Payment](../scan-payment/guide): an API key and a signature in the `X-BAPI-*` headers.
+
+System-generated API keys use HMAC-SHA256. Self-generated API keys use RSA-SHA256. Webhook notifications use a separate RSA2 verification flow, described in [Webhook Signature Verification](#webhook-signature-verification).
 
 ---
 
 ## Signature Algorithm
 
-| Algorithm | Description |
-|:----------|:------------|
-| RSA2 | RSA-SHA256 with 2048-bit key (`signType=RSA2`) |
+| API Key Type | Algorithm | Signing Key | Signature Encoding |
+|:-------------|:----------|:------------|:-------------------|
+| System-generated | HMAC-SHA256 | API secret | Lowercase hexadecimal |
+| Self-generated | RSA-SHA256 (SHA256withRSA / PKCS#1 v1.5) | API private key | Base64 |
 
 **Notes:**
-- Only RSA2 signature algorithm (SHA256withRSA) is supported; HMAC-SHA256 is NOT supported
-- `signType` is fixed as `RSA2`
-- Private key supports both PKCS1 and PKCS8 PEM formats:
+- Use the algorithm that matches your API key type. Register the public key with Bybit when using a self-generated API key.
+- RSA private key examples support both PKCS1 and PKCS8 PEM formats:
   - PKCS1 format: `-----BEGIN RSA PRIVATE KEY-----`
   - PKCS8 format: `-----BEGIN PRIVATE KEY-----`
 
@@ -32,54 +34,90 @@ All Agreement Payment APIs use RSA2 (SHA256withRSA) signature for authentication
 **1. Construct String to Sign**
 
 ```
-String to sign = HTTP Method + "\n" + Request Path + "\n" + Timestamp + "\n" + Request Body
+# POST
+String to sign = timestamp + apiKey + recvWindow + rawJsonBody
+
+# GET
+String to sign = timestamp + apiKey + recvWindow + queryString
 ```
 
 **Example:**
 ```
-POST
-/v5/pay/agreement/deduction
-1703318400000
-{"merchantId":"M123456789","userId":"U_123456789",...}
+timestamp = "1736233200000"
+apiKey = "your_api_key"
+recvWindow = "5000"
+rawJsonBody = "{\"merchantId\":\"M123456789\",\"agreementNo\":\"AGR202601070001\"}"
+String to sign = 1736233200000your_api_key5000{"merchantId":"M123456789","agreementNo":"AGR202601070001"}
 ```
+
+Concatenate without separators or extra newlines. The HTTP method and request path are not part of the string to sign. For POST, sign exactly the JSON text that is sent, including its whitespace and field order. For GET, sign the query string without the leading `?`, using the same parameter order and encoding as the request.
 
 **2. Calculate Signature**
 
 ```
-Signature = Base64(RSA_SHA256_Sign(String to sign, Merchant Private Key))
+# System-generated API key
+Signature = HEX(HMAC_SHA256(String to sign, API Secret))
+
+# Self-generated API key
+Signature = Base64(RSA_SHA256_Sign(String to sign, API Private Key))
 ```
 
 **3. Set Request Headers**
 
 ```
-X-Request-Id: 550e8400-e29b-41d4-a716-446655440000
-X-Timestamp: 1703318400000
-X-Signature: Base64 encoded signature value
-Authorization: Bearer {access_token}
+X-BAPI-API-KEY: your_api_key
+X-BAPI-TIMESTAMP: 1736233200000
+X-BAPI-RECV-WINDOW: 5000
+X-BAPI-SIGN: {signature}
 ```
+
+`X-BAPI-RECV-WINDOW` is optional and defaults to `5000` milliseconds; use that same value when signing if the header is omitted. The millisecond timestamp must satisfy `server_time - recv_window <= timestamp < server_time + 1000`. See [Common Request Headers](specifications#common-request-headers) for optional tracing and broker headers.
 
 ---
 
 ## Code Examples
 
-### Java (RSA2)
+### Java (HMAC-SHA256 and RSA-SHA256)
 
 Supports both PKCS1 and PKCS8 private key formats:
 
 ```java
 import java.security.*;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.bouncycastle.openssl.PEMKeyPair;
 import org.bouncycastle.openssl.PEMParser;
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
 
 public class SignatureUtil {
 
+    private static String requestContent(long timestamp, String apiKey,
+                                         String recvWindow, String payload) {
+        return timestamp + apiKey + recvWindow + payload;
+    }
+
+    public static String signHmacRequest(long timestamp, String apiKey,
+                                         String recvWindow, String payload,
+                                         String apiSecret) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(apiSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] bytes = mac.doFinal(requestContent(timestamp, apiKey, recvWindow, payload)
+                .getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            hex.append(Character.forDigit((value >>> 4) & 0xf, 16));
+            hex.append(Character.forDigit(value & 0xf, 16));
+        }
+        return hex.toString();
+    }
+
     /**
-     * RSA2 Signature (SHA256withRSA)
+     * RSA-SHA256 signature (SHA256withRSA)
      */
-    public static String sign(String content, String privateKeyStr) throws Exception {
+    private static String signRsa(String content, String privateKeyStr) throws Exception {
         PrivateKey privateKey = loadPrivateKey(privateKeyStr);
         Signature signature = Signature.getInstance("SHA256withRSA");
         signature.initSign(privateKey);
@@ -114,13 +152,12 @@ public class SignatureUtil {
     }
 
     /**
-     * Construct request signature
+     * payload is the exact POST body or GET query string, without the leading '?'.
      */
-    public static String signRequest(String method, String path,
-                                      long timestamp, String body,
-                                      String privateKeyStr) throws Exception {
-        String content = method + "\n" + path + "\n" + timestamp + "\n" + body;
-        return sign(content, privateKeyStr);
+    public static String signRsaRequest(long timestamp, String apiKey,
+                                        String recvWindow, String payload,
+                                        String privateKeyStr) throws Exception {
+        return signRsa(requestContent(timestamp, apiKey, recvWindow, payload), privateKeyStr);
     }
 }
 ```
@@ -135,15 +172,30 @@ public class SignatureUtil {
 </dependency>
 ```
 
-### Python (RSA2)
+### Python (HMAC-SHA256)
+
+```python
+import hashlib
+import hmac
+
+def sign_request(timestamp, api_key, recv_window, payload, api_secret):
+    # payload: exact POST JSON text, or GET query string without the leading '?'.
+    content = f"{timestamp}{api_key}{recv_window}{payload}"
+    return hmac.new(api_secret.encode('utf-8'), content.encode('utf-8'),
+                    hashlib.sha256).hexdigest()
+```
+
+### Python (RSA-SHA256)
+
+Requires the `cryptography` package and a loaded RSA private key.
 
 ```python
 import base64
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
-def sign(method, path, timestamp, body, private_key):
-    content = f"{method}\n{path}\n{timestamp}\n{body}"
+def sign_rsa_request(timestamp, api_key, recv_window, payload, private_key):
+    content = f"{timestamp}{api_key}{recv_window}{payload}"
     signature = private_key.sign(
         content.encode('utf-8'),
         padding.PKCS1v15(),
@@ -152,17 +204,18 @@ def sign(method, path, timestamp, body, private_key):
     return base64.b64encode(signature).decode('utf-8')
 ```
 
-### cURL Example
+### cURL Example (HMAC-SHA256)
 
 ```bash
 #!/bin/bash
 
 API_HOST="https://api.bybit.com"
 API_PATH="/v5/pay/agreement/deduction"
-MERCHANT_PRIVATE_KEY="./merchant_private_key.pem"
-ACCESS_TOKEN="your_access_token"
+export BYBITPAY_API_KEY="your_api_key"
+export BYBITPAY_API_SECRET="your_api_secret"
+export BYBITPAY_RECV_WINDOW="5000"
 
-REQUEST_BODY='{
+export BYBITPAY_REQUEST_BODY='{
   "merchantId": "M123456789",
   "userId": "U_123456789",
   "agreementType": "CYCLE",
@@ -181,38 +234,50 @@ REQUEST_BODY='{
   "notifyUrl": "https://merchant.com/notify/pay"
 }'
 
-TIMESTAMP=$(date +%s000)
-REQUEST_ID=$(uuidgen | tr '[:upper:]' '[:lower:]')
+export BYBITPAY_TIMESTAMP=$(python3 -c 'import time; print(time.time_ns() // 1000000)')
 
-SIGN_CONTENT="POST
-${API_PATH}
-${TIMESTAMP}
-${REQUEST_BODY}"
-
-SIGNATURE=$(echo -n "$SIGN_CONTENT" | openssl dgst -sha256 -sign "$MERCHANT_PRIVATE_KEY" | base64 | tr -d '\n')
+SIGNATURE=$(python3 - <<'PY'
+import hashlib
+import hmac
+import os
+content = (os.environ['BYBITPAY_TIMESTAMP'] + os.environ['BYBITPAY_API_KEY']
+           + os.environ['BYBITPAY_RECV_WINDOW'] + os.environ['BYBITPAY_REQUEST_BODY'])
+print(hmac.new(os.environ['BYBITPAY_API_SECRET'].encode('utf-8'),
+               content.encode('utf-8'), hashlib.sha256).hexdigest())
+PY
+)
 
 curl -X POST "${API_HOST}${API_PATH}" \
   -H "Content-Type: application/json" \
-  -H "X-Request-Id: ${REQUEST_ID}" \
-  -H "X-Timestamp: ${TIMESTAMP}" \
-  -H "X-Signature: ${SIGNATURE}" \
-  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-  -d "${REQUEST_BODY}"
+  -H "X-BAPI-API-KEY: ${BYBITPAY_API_KEY}" \
+  -H "X-BAPI-TIMESTAMP: ${BYBITPAY_TIMESTAMP}" \
+  -H "X-BAPI-RECV-WINDOW: ${BYBITPAY_RECV_WINDOW}" \
+  -H "X-BAPI-SIGN: ${SIGNATURE}" \
+  --data-binary "${BYBITPAY_REQUEST_BODY}"
+```
+
+For a self-generated API key, replace the signature calculation with RSA-SHA256 over the same string, using your API private key:
+
+```bash
+SIGN_CONTENT="${BYBITPAY_TIMESTAMP}${BYBITPAY_API_KEY}${BYBITPAY_RECV_WINDOW}${BYBITPAY_REQUEST_BODY}"
+SIGNATURE=$(printf '%s' "$SIGN_CONTENT" | openssl dgst -sha256 -sign ./api_private_key.pem | openssl base64 -A)
 ```
 
 ---
 
 ## Webhook Signature Verification
 
-Merchant needs to verify signature after receiving Webhook notification to prevent forged requests.
+Merchant needs to verify the platform's RSA2 signature after receiving a Webhook notification. This flow is independent of API request authentication and uses `X-Timestamp`, `X-Nonce`, `X-Sign-Type` and `X-Signature`.
 
 ### Verification Steps
 
 1. Get signature-related parameters from HTTP request headers: `X-Timestamp`, `X-Signature`, `X-Nonce`, `X-Sign-Type`
 2. Verify timestamp: Check if `X-Timestamp` is within 5 minutes of current server time (prevent replay attack)
-3. Construct content to verify: `timestamp + nonce + requestBody` (string concatenation, not JSON format)
-4. Request body is pure JSON: Contains only business fields (notifyId, notifyType, notifyTime, merchantId, data), no signature fields need to be removed
-5. Use platform public key to verify signature (RSA2/SHA256withRSA)
+3. Remove the top-level `sign` and `signType` compatibility fields from the received JSON body to reconstruct `unsignedBody`, preserving the platform's field order, values and JSON serialization. Do not sort fields or pretty-print the JSON.
+4. Construct content to verify: `timestamp + nonce + unsignedBody`, concatenated without separators. Use the millisecond timestamp and five-digit nonce exactly as received in the headers.
+5. Check that `X-Sign-Type` is `RSA2`, then verify the Base64 signature using the platform public key (SHA256withRSA / RSA PKCS#1 v1.5 with SHA-256).
+
+Every send or retry has a fresh timestamp, nonce and signature. The platform provides `sign` and `signType` in the body as well as the corresponding headers; the complete received body must not be used directly as the signature input. See [Webhook Request Headers](webhooks/overview#request-headers) and [Merchant Response](webhooks/overview#merchant-response).
 
 ### Java Example
 
@@ -220,12 +285,17 @@ Merchant needs to verify signature after receiving Webhook notification to preve
 import java.security.*;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class WebhookVerifier {
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
     /**
      * Verify Webhook signature
-     * @param body Original request body JSON string (pure JSON, only business fields)
+     * @param body Received JSON body, including top-level sign/signType
      * @param timestamp X-Timestamp from request header
      * @param nonce X-Nonce from request header
      * @param signature X-Signature from request header
@@ -240,10 +310,24 @@ public class WebhookVerifier {
             return false;
         }
 
-        // 2. Construct content to verify: timestamp + nonce + requestBody
-        String contentToVerify = timestamp + nonce + body;
+        // 2. Reconstruct the notification JSON before sign/signType were added.
+        // LinkedHashMap and the serializer preserve the platform's field order.
+        LinkedHashMap<String, Object> notification = objectMapper.readValue(body,
+                new TypeReference<LinkedHashMap<String, Object>>() {});
+        Object bodySignature = notification.remove("sign");
+        Object bodySignType = notification.remove("signType");
+        if (bodySignature != null && !signature.equals(bodySignature)) {
+            return false;
+        }
+        if (bodySignType != null && !"RSA2".equals(bodySignType)) {
+            return false;
+        }
+        String unsignedBody = objectMapper.writeValueAsString(notification);
 
-        // 3. Use platform public key to verify RSA2 signature (SHA256withRSA)
+        // 3. Verify timestamp + nonce + unsignedBody, without separators.
+        String contentToVerify = timestamp + nonce + unsignedBody;
+
+        // 4. Use platform public key to verify RSA2 signature (SHA256withRSA)
         return verifyRSA2(contentToVerify, signature, platformPublicKey);
     }
 
@@ -267,14 +351,18 @@ public class WebhookVerifier {
 }
 ```
 
+The example uses Jackson `jackson-databind`, matching the platform's notification serialization. Preserve nested field order, numeric values and escaping when reconstructing the unsigned JSON.
+
 ---
 
 ## Key Management
 
 | Key Type | Purpose | Custodian | Format |
 |:---------|:--------|:----------|:-------|
-| Merchant Private Key | Sign API requests (RSA2) | Merchant (strictly confidential) | PEM (PKCS1 or PKCS8) |
-| Merchant Public Key | Platform verifies merchant requests | Platform | PEM (X.509) |
+| API Key | Identify the merchant API client | Merchant | API key string |
+| API Secret | Sign API requests (HMAC-SHA256) | Merchant (strictly confidential) | Secret string |
+| API Private Key | Sign API requests (RSA-SHA256, self-generated API key) | Merchant (strictly confidential) | PEM (PKCS1 or PKCS8) |
+| API Public Key | Platform verifies RSA-signed API requests | Platform | Registered RSA public key |
 | Platform Private Key | Sign webhook notifications (RSA2) | Platform | PEM |
 | Platform Public Key | Merchant verifies webhooks | Merchant | PEM (X.509) |
 

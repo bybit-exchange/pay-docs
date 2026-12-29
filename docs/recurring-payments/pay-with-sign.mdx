@@ -112,7 +112,15 @@ Create a sign request and a deduction order, or create a deduction order under a
 
 ## Request Example 1: Sign + Pay (First Use)
 
-```json
+```http
+POST /v5/pay/agreement/pay-with-sign HTTP/1.1
+Host: api.bybit.com
+Content-Type: application/json
+X-BAPI-API-KEY: {api_key}
+X-BAPI-TIMESTAMP: 1736233200000
+X-BAPI-SIGN: {signature}
+X-BAPI-RECV-WINDOW: 5000
+
 {
   "merchantId": "M123456789",
   "agreementType": "CYCLE",
@@ -203,7 +211,15 @@ The sign request starts in `INIT` and the deduction order starts in `PROCESSING`
 
 ## Request Example 2: Pay Only (Using Existing Agreement)
 
-```json
+```http
+POST /v5/pay/agreement/pay-with-sign HTTP/1.1
+Host: api.bybit.com
+Content-Type: application/json
+X-BAPI-API-KEY: {api_key}
+X-BAPI-TIMESTAMP: 1736233200000
+X-BAPI-SIGN: {signature}
+X-BAPI-RECV-WINDOW: 5000
+
 {
   "merchantId": "M123456789",
   "agreementType": "CYCLE",

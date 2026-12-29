@@ -16,7 +16,7 @@
 - v2.5: Fixed success response code from 0 to 20000 (aligned with ResultCode.SUCCESS); Fixed success response message from "success" to "Success"; All API response examples fully consistent with actual code implementation
 - v2.4: Fixed response format field names (code→retCode, message→retMsg, data→result); Fixed error code numbers (UNAUTHORIZED=40002, PARAM_INVALID=40001); Removed redundant userId field from sign request example; Added NON_CYCLE type description; All API examples fully aligned with Proto definition
 - v2.3: Fixed chapter numbering (3.3-3.9), refund API number adjusted to 3.5; Added agreementNo and externalAgreementNo fields in sign request response; Added signValidTime validation requirement (must be at least 24 hours after current time); Optimized productCode field description; Chinese and English documentation fully aligned
-- v2.2: Webhook signature mechanism optimized: Signature parameters moved from request body to HTTP Headers (X-Signature/X-Timestamp/X-Nonce/X-Sign-Type), fresh signature generated for each send/retry, request body remains pure JSON; Fixed document TOC chapter numbering (4.7-4.9)
+- v2.2: Webhook signature mechanism optimized: Signature parameters provided in HTTP headers (X-Signature/X-Timestamp/X-Nonce/X-Sign-Type) and compatibility body fields (sign/signType), fresh signature generated for each send/retry; Fixed document TOC chapter numbering (4.7-4.9)
 - v2.1: Internal optimization of deduction API: Support user-defined limit verification (users can set single/daily limits through cashier), downstream payment uses user-configured paymentType (payNow/payLater)
 - v2.0: Async notification parameter table supplemented with notifyId/notifyTime common fields (4.1-4.6); Deduction API supplemented with fiat currency order request example (3.4); Webhook section added complete Java/Python/Node.js handling code examples (4.7); Signature algorithm section added complete cURL request example (5.4)
 - v1.9: bindingInfo field naming unified; refundAmount.total field structure standardized; Added complete status response examples for sign confirmation/unsign/refund APIs; Added sign/refund notification failure examples; Deduction status added TIMEOUT; Added extraParams and sceneInfo.location field descriptions; Error codes grouped by module; Added chain network list (7.3); Added rate limiting description (2.10); Added sandbox environment description (7.5); Fixed notifyId duplication issue
@@ -369,15 +369,19 @@ WHERE status IN ('INIT', 'PENDING')
 
 ### 2.1 Common Request Headers
 
-All API requests must include the following request headers:
+Agreement Payment APIs use the same Bybit standard API authentication as QR Payment. See [Bybit Pay Authentication](https://bybit-exchange.github.io/pay-docs/scan-payment/guide).
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| Content-Type | string | Yes | application/json |
-| X-Request-Id | string | Yes | Request unique identifier (UUID format), used for idempotency and troubleshooting |
-| X-Timestamp | string | Yes | Request timestamp (millisecond Unix timestamp) |
-| X-Signature | string | Yes | Request signature (see 5.4 Signature Algorithm) |
-| Authorization | string | Yes | Bearer {access_token} |
+| Content-Type | string | Yes | `application/json` |
+| X-BAPI-API-KEY | string | Yes | Bybit API key |
+| X-BAPI-TIMESTAMP | string | Yes | UTC timestamp in milliseconds |
+| X-BAPI-SIGN | string | Yes | Request signature (see 5.4 Signature Algorithm) |
+| X-BAPI-RECV-WINDOW | string | No | Request validity window in milliseconds; defaults to `5000` |
+| X-Referer or Referer | string | Conditional | Required for broker users only |
+| cdn-request-id | string | No | Unique request identifier for tracing and troubleshooting |
+
+The timestamp must satisfy `server_time - recv_window <= timestamp < server_time + 1000`. Use HMAC-SHA256 for system-generated API keys or RSA-SHA256 for self-generated API keys; no Bearer token is required.
 
 ### 2.2 Common Response Format
 
@@ -417,7 +421,7 @@ All API requests must include the following request headers:
 | --- | --- | --- |
 | 200 | Request successful | Business processing success or failure (distinguished by code) |
 | 400 | Request parameter error | Parameter format error, required parameter missing |
-| 401 | Authentication failed | Token invalid or expired |
+| 401 | Authentication failed | API key or request signature is invalid |
 | 403 | Permission denied | IP not in whitelist, no API permission |
 | 404 | Resource not found | API path error |
 | 429 | Too many requests | Rate limit triggered |
@@ -450,8 +454,7 @@ Idempotency is guaranteed through business unique indexes:
 | Deduction Order | outTradeNo | (merchantId, outTradeNo) |
 | Refund Request | outRefundNo | (merchantId, outRefundNo) |
 
-- **X-Request-Id** is used for request tracing and troubleshooting
-- X-Request-Id format requirement: UUID v4, e.g., `550e8400-e29b-41d4-a716-446655440000`
+- The optional **cdn-request-id** header is used for request tracing and troubleshooting; use a unique value for each request
 - Repeated requests with the same merchant order number (outTradeNo) return the result of the first request
 
 ### 2.6 API Timeout Recommendations
@@ -1920,20 +1923,15 @@ All Webhook notifications use a unified three-part structure:
 
 ```json
 {
-  // Part 1: Common fields
-  "notifyId": "NOTIFY202312230001",      // Notification unique identifier (for merchant deduplication)
-  "notifyType": "AGREEMENT_STATUS",         // Notification type
-  "notifyTime": "2023-12-23 10:30:05",    // Notification send time
-  "merchantId": "M123456789",              // Merchant ID
-
-  // Part 2: Business data
+  "notifyId": "NOTIFY202601070001",
+  "notifyType": "AGREEMENT_STATUS",
+  "notifyTime": "2026-01-07T10:30:05+08:00",
+  "merchantId": "M123456789",
   "data": {
-    // Specific business fields, varies by notifyType
+    "eventType": "SIGNED"
   },
-
-  // Part 3: Signature
-  "sign": "Base64 encoded signature",     // Signature value
-  "signType": "RSA2"                       // Signature algorithm
+  "signType": "RSA2",
+  "sign": "{signature}"
 }
 ```
 
@@ -2470,12 +2468,12 @@ Insufficient balance (downstream code=120100006, msg=Balance insufficient)
 | Content-Type | string | application/json |
 
 **Signature Description**:
-- Signature content: `timestamp + nonce + requestBody` (string concatenation, requestBody is pure JSON without sign/signType fields)
+- Signature content: `timestamp + nonce + unsignedBody`, where `unsignedBody` is the notification JSON before the platform appends the top-level `signType` and `sign` fields. Remove those fields before verification, preserving field order and JSON serialization.
 - Signature algorithm: RSA2 (SHA256withRSA)
 - **Current Implementation**: For compatibility, signature parameters exist in both request headers and request body
   - Request headers: X-Signature, X-Sign-Type, X-Timestamp, X-Nonce
   - Request body: sign, signType fields
-  - Merchants can choose to get signature parameters from headers or body for verification
+  - Read timestamp, nonce, signature and algorithm from headers; body fields `sign` and `signType` are provided for compatibility. Webhook verification is independent of merchant API request authentication.
 
 #### Notification Common Fields
 
@@ -2495,7 +2493,7 @@ All Webhook notifications include the following common fields:
 | --- | --- |
 | Retry count | Maximum 5 retries |
 | Retry interval | 15s, 30s, 1min, 5min, 30min |
-| Success indicator | Merchant returns HTTP 200 with body as plain text `success` (case insensitive) |
+| Success indicator | Merchant returns HTTP 200 with a JSON response whose `retCode` is `0` |
 | Timeout | Single request timeout 10 seconds (connect/read/write each 10 seconds) |
 
 #### Webhook Request Body Structure
@@ -2551,23 +2549,22 @@ Platform pushes Webhook request body containing business fields and signature fi
 
 #### Merchant Response Format
 
+```json
+{"retCode":0,"retMsg":"success"}
 ```
-success
-```
 
-**Merchant Response**: After receiving notification, return plain text `success` (case insensitive), HTTP status code 200
+After verifying and accepting the notification, return HTTP 200 with JSON `retCode: 0`. Plain text `success`, invalid JSON, a nonzero `retCode` or a non-200 status is treated as a failed delivery.
 
-#### Merchant Processing Code Examples
+#### Merchant Processing Code Example (Java)
 
-**Java (Spring Boot)**
+Use `WebhookVerifier` from [Webhook Signature Verification](#webhook-signature-verification) to remove the top-level `sign` and `signType` fields and verify `timestamp + nonce + unsignedBody`. Other languages must reconstruct the same unsigned JSON, preserving field order, values and serialization; do not sign the complete received body.
 
 ```java
 @RestController
 @RequestMapping("/webhook")
 public class WebhookController {
 
-    @Autowired
-    private NotifyService notifyService;
+    private final WebhookVerifier verifier = new WebhookVerifier();
 
     @PostMapping("/agreement")
     public ResponseEntity<String> handleWebhook(
@@ -2575,7 +2572,7 @@ public class WebhookController {
             @RequestHeader("X-Signature") String signature,
             @RequestHeader("X-Nonce") String nonce,
             @RequestHeader("X-Sign-Type") String signType,
-            @RequestBody String body) {
+            @RequestBody String body) throws Exception {
 
         // 1. Verify timestamp (prevent replay attack)
         long ts = Long.parseLong(timestamp);
@@ -2584,54 +2581,60 @@ public class WebhookController {
             return ResponseEntity.status(400).body("timestamp_expired");
         }
 
-        // 2. Verify signature (signature content = timestamp + nonce + requestBody)
-        String contentToVerify = timestamp + nonce + body;
-        if (!verifySignature(contentToVerify, signature)) {
+        // 2. Verify RSA2 over timestamp + nonce + body without sign/signType
+        if (!"RSA2".equals(signType)
+                || !verifier.verifyWebhook(body, timestamp, nonce, signature, platformPublicKey)) {
             log.warn("Webhook signature verification failed");
             return ResponseEntity.status(400).body("signature_error");
         }
 
-        // 3. Parse notification content (request body is pure JSON, no sign/signType fields)
+        // 3. Parse business fields from the received notification
         JSONObject notify = JSON.parseObject(body);
         String notifyId = notify.getString("notifyId");
         String notifyType = notify.getString("notifyType");
         JSONObject data = notify.getJSONObject("data");
 
-        // 4. Idempotency check (deduplicate based on notifyId)
-        if (notifyService.isProcessed(notifyId)) {
-            log.info("Notification already processed: {}", notifyId);
-            return ResponseEntity.ok("success");
+        // 4. Idempotency check
+        if (isProcessed(notifyId)) {
+            return successResponse();
         }
 
         // 5. Process business based on notification type
         try {
             switch (notifyType) {
                 case "AGREEMENT_STATUS":
-                    notifyService.handleAgreementStatusNotify(data);
+                    handleAgreementStatusNotify(data);
                     break;
                 case "TRANSACTION_RESULT":
-                    notifyService.handleTransactionResultNotify(data);
+                    handleTransactionResultNotify(data);
+                    break;
+                case "AGREEMENT_TIMEOUT":
+                    handleAgreementTimeoutNotify(data);
+                    break;
+                case "ORDER_TIMEOUT":
+                    handleOrderTimeoutNotify(data);
                     break;
                 default:
                     log.warn("Unknown notification type: {}", notifyType);
             }
 
-            // 6. Mark as processed
-            notifyService.markAsProcessed(notifyId);
-            return ResponseEntity.ok("success");
-
+            markAsProcessed(notifyId);
+            return successResponse();
         } catch (Exception e) {
-            log.error("Process notification exception: {}", notifyId, e);
-            return ResponseEntity.status(500).body("process_error");
+            log.error("Error processing webhook", e);
+            return ResponseEntity.status(500).body("processing_error");
         }
     }
 
-    private boolean verifySignature(String content, String signature) {
-        // Use platform public key to verify RSA2 signature (SHA256withRSA)
-        return SignatureUtil.verify(content, signature, platformPublicKey);
+    private ResponseEntity<String> successResponse() {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"retCode\":0,\"retMsg\":\"success\"}");
     }
 }
 ```
+
+The Python and Node.js examples below target the current sender, which appends `,"signType":"RSA2","sign":"<Base64 signature>"}` at the end of the compact JSON body. They validate the complete JSON and the signature fields, remove this exact byte suffix, and restore the closing `}`. They do not reserialize business fields, so Unicode escapes, numeric text and nested fields remain unchanged. A different suffix order or formatting is rejected; update this extraction if the sender format changes.
 
 **Python (Flask)**
 
@@ -2648,6 +2651,24 @@ app = Flask(__name__)
 # Processed notifyId cache (recommend using Redis in production)
 processed_notifies = set()
 
+def unsigned_notification_body(body, signature, sign_type):
+    """Remove the current sender's trailing signature fields without reserializing."""
+    if sign_type != 'RSA2' or not signature:
+        raise ValueError('Invalid signature headers')
+    base64.b64decode(signature, validate=True)
+    notify = json.loads(body.decode('utf-8'))
+    if (not isinstance(notify, dict) or notify.get('signType') != sign_type
+            or notify.get('sign') != signature):
+        raise ValueError('Signature headers and body do not match')
+
+    suffix = b',"signType":"RSA2","sign":"' + signature.encode('ascii') + b'"}'
+    if not body.startswith(b'{') or not body.endswith(suffix):
+        raise ValueError('Unexpected notification signature field layout')
+    unsigned_body = body[:-len(suffix)] + b'}'
+    del notify['sign']
+    del notify['signType']
+    return unsigned_body, notify
+
 @app.route('/webhook/agreement', methods=['POST'])
 def handle_webhook():
     # 1. Get request headers
@@ -2655,26 +2676,31 @@ def handle_webhook():
     signature = request.headers.get('X-Signature')
     nonce = request.headers.get('X-Nonce')
     sign_type = request.headers.get('X-Sign-Type')
-    body = request.get_data(as_text=True)
+    body = request.get_data()  # Original bytes, not parsed/reserialized JSON.
 
     # 2. Verify timestamp (prevent replay attack)
+    if not timestamp or not timestamp.isdecimal() or not nonce or not nonce.isdecimal():
+        return make_response("signature_error", 400)
     if abs(int(time.time() * 1000) - int(timestamp)) > 5 * 60 * 1000:
         return make_response("timestamp_expired", 400)
 
-    # 3. Verify signature (signature content = timestamp + nonce + requestBody)
-    content_to_verify = timestamp + nonce + body
+    # 3. Restore the unsigned body bytes using the current sender's suffix.
+    try:
+        unsigned_body, notify = unsigned_notification_body(body, signature, sign_type)
+        content_to_verify = (timestamp + nonce).encode('ascii') + unsigned_body
+    except (ValueError, TypeError, UnicodeError):
+        return make_response("signature_error", 400)
     if not verify_signature(content_to_verify, signature):
         return make_response("signature_error", 400)
 
-    # 4. Parse notification content (request body is pure JSON, no sign/signType fields)
-    notify = json.loads(body)
+    # 4. Read the verified business fields
     notify_id = notify.get('notifyId')
     notify_type = notify.get('notifyType')
     data = notify.get('data', {})
 
     # 5. Idempotency check
     if notify_id in processed_notifies:
-        return make_response("success", 200)
+        return make_response({"retCode": 0, "retMsg": "success"}, 200)
 
     # 6. Process business
     try:
@@ -2684,7 +2710,7 @@ def handle_webhook():
             handle_transaction_result_notify(data)
 
         processed_notifies.add(notify_id)
-        return make_response("success", 200)
+        return make_response({"retCode": 0, "retMsg": "success"}, 200)
 
     except Exception as e:
         print(f"Process notification exception: {notify_id}, {str(e)}")
@@ -2696,7 +2722,7 @@ def verify_signature(content, signature):
         public_key = serialization.load_pem_public_key(PLATFORM_PUBLIC_KEY.encode())
         public_key.verify(
             base64.b64decode(signature),
-            content.encode('utf-8'),
+            content,
             padding.PKCS1v15(),
             hashes.SHA256()
         )
@@ -2717,31 +2743,67 @@ app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
 // Processed notifyId (recommend using Redis in production)
 const processedNotifies = new Set();
 
+function unsignedNotificationBody(body, signature, signType) {
+  // Strip only the current sender's trailing fields; preserve all business bytes.
+  if (!Buffer.isBuffer(body) || signType !== 'RSA2' || typeof signature !== 'string'
+      || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) {
+    throw new Error('Invalid signature headers');
+  }
+  const notify = JSON.parse(body.toString('utf8'));
+  if (!notify || Array.isArray(notify) || notify.signType !== signType
+      || notify.sign !== signature) {
+    throw new Error('Signature headers and body do not match');
+  }
+  const suffix = Buffer.from(',"signType":"RSA2","sign":"' + signature + '"}', 'ascii');
+  if (body[0] !== 0x7b || body.length <= suffix.length
+      || !body.subarray(body.length - suffix.length).equals(suffix)) {
+    throw new Error('Unexpected notification signature field layout');
+  }
+  const unsignedBody = Buffer.concat([
+    body.subarray(0, body.length - suffix.length), Buffer.from('}')
+  ]);
+  delete notify.sign;
+  delete notify.signType;
+  return { unsignedBody, notify };
+}
+
 app.post('/webhook/agreement', async (req, res) => {
   const timestamp = req.headers['x-timestamp'];
   const signature = req.headers['x-signature'];
   const nonce = req.headers['x-nonce'];
   const signType = req.headers['x-sign-type'];
-  const body = req.rawBody.toString();
+  const body = req.rawBody; // Original bytes captured by the JSON middleware.
 
   // 1. Verify timestamp (prevent replay attack)
-  if (Math.abs(Date.now() - parseInt(timestamp)) > 5 * 60 * 1000) {
+  if (typeof timestamp !== 'string' || !/^[0-9]+$/.test(timestamp)
+      || typeof nonce !== 'string' || !/^[0-9]+$/.test(nonce)) {
+    return res.status(400).send('signature_error');
+  }
+  if (Math.abs(Date.now() - Number(timestamp)) > 5 * 60 * 1000) {
     return res.status(400).send('timestamp_expired');
   }
 
-  // 2. Verify signature (signature content = timestamp + nonce + requestBody)
-  const contentToVerify = timestamp + nonce + body;
-  if (!verifySignature(contentToVerify, signature)) {
+  // 2. Restore the unsigned bytes and verify timestamp + nonce + unsignedBody.
+  let notify;
+  try {
+    const extracted = unsignedNotificationBody(body, signature, signType);
+    notify = extracted.notify;
+    const contentToVerify = Buffer.concat([
+      Buffer.from(timestamp + nonce, 'ascii'), extracted.unsignedBody
+    ]);
+    if (!verifySignature(contentToVerify, signature)) {
+      return res.status(400).send('signature_error');
+    }
+  } catch (error) {
     return res.status(400).send('signature_error');
   }
 
-  // 3. Parse notification content (request body is pure JSON, no sign/signType fields)
-  const notify = JSON.parse(body);
+  // 3. Read the verified business fields
   const { notifyId, notifyType, data } = notify;
 
   // 4. Idempotency check
   if (processedNotifies.has(notifyId)) {
-    return res.status(200).send('success');
+    return res.status(200).json({ retCode: 0, retMsg: 'success' });
   }
 
   // 5. Process business
@@ -2756,7 +2818,7 @@ app.post('/webhook/agreement', async (req, res) => {
     }
 
     processedNotifies.add(notifyId);
-    return res.status(200).send('success');
+    return res.status(200).json({ retCode: 0, retMsg: 'success' });
 
   } catch (error) {
     console.error(`Process notification exception: ${notifyId}`, error);
@@ -2804,8 +2866,8 @@ function verifySignature(content, signature) {
 | Security Item | Description |
 | --- | --- |
 | HTTPS | All APIs enforce HTTPS |
-| Signature Verification | RSA2048 signature (RSA-SHA256 with 2048-bit key) |
-| Timestamp Check | Request timestamp and server time difference not exceeding 5 minutes |
+| Signature Verification | Bybit standard API authentication: API key with HMAC-SHA256 or RSA-SHA256 request signature |
+| Timestamp Check | `server_time - recv_window <= timestamp < server_time + 1000`; `recv_window` defaults to 5000 milliseconds |
 | Idempotency Control | Prevent duplicate deductions based on business unique indexes |
 | IP Whitelist | Merchant server IP whitelist |
 
@@ -2813,69 +2875,110 @@ function verifySignature(content, signature) {
 
 #### Signature Algorithm
 
-| Algorithm | Description |
-| --- | --- |
-| RSA2 | RSA-SHA256 with 2048-bit key (signType=RSA2) |
+| API Key Type | Algorithm | Signing Key | Signature Encoding |
+|:-------------|:----------|:------------|:-------------------|
+| System-generated | HMAC-SHA256 | API secret | Lowercase hexadecimal |
+| Self-generated | RSA-SHA256 (SHA256withRSA / PKCS#1 v1.5) | API private key | Base64 |
 
-**Note**:
-- This system only supports RSA2 signature algorithm (SHA256withRSA), does not support HMAC-SHA256
-- signType is fixed as `RSA2`
-- Private key supports both PKCS1 and PKCS8 PEM formats:
+**Notes:**
+- Use the algorithm that matches your API key type. Register the public key with Bybit when using a self-generated API key.
+- RSA private key examples support both PKCS1 and PKCS8 PEM formats:
   - PKCS1 format: `-----BEGIN RSA PRIVATE KEY-----`
   - PKCS8 format: `-----BEGIN PRIVATE KEY-----`
 
-#### RSA2048 Signature Flow
+---
+
+#### Request Signature
+
+##### Signature Flow
 
 **1. Construct String to Sign**
 
 ```
-String to sign = HTTP Method + "\n" + Request Path + "\n" + Timestamp + "\n" + Request Body
+# POST
+String to sign = timestamp + apiKey + recvWindow + rawJsonBody
+
+# GET
+String to sign = timestamp + apiKey + recvWindow + queryString
 ```
 
-**Example**:
+**Example:**
 ```
-POST
-/v5/pay/agreement/deduction
-1703318400000
-{"merchantId":"M123456789","userId":"U_123456789",...}
-```
-
-**2. Signature Calculation**
-
-```
-Signature = Base64(RSA_SHA256_Sign(String to sign, Merchant Private Key))
+timestamp = "1736233200000"
+apiKey = "your_api_key"
+recvWindow = "5000"
+rawJsonBody = "{\"merchantId\":\"M123456789\",\"agreementNo\":\"AGR202601070001\"}"
+String to sign = 1736233200000your_api_key5000{"merchantId":"M123456789","agreementNo":"AGR202601070001"}
 ```
 
-**3. Request Header Settings**
+Concatenate without separators or extra newlines. The HTTP method and request path are not part of the string to sign. For POST, sign exactly the JSON text that is sent, including its whitespace and field order. For GET, sign the query string without the leading `?`, using the same parameter order and encoding as the request.
+
+**2. Calculate Signature**
 
 ```
-X-Timestamp: 1703318400000
-X-Signature: Base64 encoded signature value
-X-Request-Id: Unique request identifier
-Authorization: Bearer {access_token}
+# System-generated API key
+Signature = HEX(HMAC_SHA256(String to sign, API Secret))
+
+# Self-generated API key
+Signature = Base64(RSA_SHA256_Sign(String to sign, API Private Key))
 ```
 
-**4. Code Example (Java)**
+**3. Set Request Headers**
+
+```
+X-BAPI-API-KEY: your_api_key
+X-BAPI-TIMESTAMP: 1736233200000
+X-BAPI-RECV-WINDOW: 5000
+X-BAPI-SIGN: {signature}
+```
+
+`X-BAPI-RECV-WINDOW` is optional and defaults to `5000` milliseconds; use that same value when signing if the header is omitted. The millisecond timestamp must satisfy `server_time - recv_window <= timestamp < server_time + 1000`. See [Common Request Headers](#21-common-request-headers) for optional tracing and broker headers.
+
+---
+
+#### Code Examples
+
+##### Java (HMAC-SHA256 and RSA-SHA256)
 
 Supports both PKCS1 and PKCS8 private key formats:
 
 ```java
 import java.security.*;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.bouncycastle.openssl.PEMKeyPair;
 import org.bouncycastle.openssl.PEMParser;
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
 
 public class SignatureUtil {
 
+    private static String requestContent(long timestamp, String apiKey,
+                                         String recvWindow, String payload) {
+        return timestamp + apiKey + recvWindow + payload;
+    }
+
+    public static String signHmacRequest(long timestamp, String apiKey,
+                                         String recvWindow, String payload,
+                                         String apiSecret) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(apiSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] bytes = mac.doFinal(requestContent(timestamp, apiKey, recvWindow, payload)
+                .getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            hex.append(Character.forDigit((value >>> 4) & 0xf, 16));
+            hex.append(Character.forDigit(value & 0xf, 16));
+        }
+        return hex.toString();
+    }
+
     /**
-     * RSA2 Signature (SHA256withRSA)
-     * @param content Content to sign
-     * @param privateKeyStr Private key (PEM format, supports PKCS1 and PKCS8)
-     * @return Base64 encoded signature
+     * RSA-SHA256 signature (SHA256withRSA)
      */
-    public static String sign(String content, String privateKeyStr) throws Exception {
+    private static String signRsa(String content, String privateKeyStr) throws Exception {
         PrivateKey privateKey = loadPrivateKey(privateKeyStr);
         Signature signature = Signature.getInstance("SHA256withRSA");
         signature.initSign(privateKey);
@@ -2887,7 +2990,6 @@ public class SignatureUtil {
      * Load private key (auto-detect PKCS1 and PKCS8 formats)
      */
     private static PrivateKey loadPrivateKey(String privateKeyStr) throws Exception {
-        // PKCS8 format: -----BEGIN PRIVATE KEY-----
         if (privateKeyStr.contains("BEGIN PRIVATE KEY")) {
             String keyContent = privateKeyStr
                     .replace("-----BEGIN PRIVATE KEY-----", "")
@@ -2897,9 +2999,7 @@ public class SignatureUtil {
             PKCS8EncodedKeySpec keySpec = new PKCS8EncodedKeySpec(keyBytes);
             KeyFactory keyFactory = KeyFactory.getInstance("RSA");
             return keyFactory.generatePrivate(keySpec);
-        }
-        // PKCS1 format: -----BEGIN RSA PRIVATE KEY----- (requires BouncyCastle)
-        else if (privateKeyStr.contains("BEGIN RSA PRIVATE KEY")) {
+        } else if (privateKeyStr.contains("BEGIN RSA PRIVATE KEY")) {
             PEMParser pemParser = new PEMParser(new java.io.StringReader(privateKeyStr));
             Object object = pemParser.readObject();
             pemParser.close();
@@ -2913,18 +3013,17 @@ public class SignatureUtil {
     }
 
     /**
-     * Construct request signature
+     * payload is the exact POST body or GET query string, without the leading '?'.
      */
-    public static String signRequest(String method, String path,
-                                      long timestamp, String body,
-                                      String privateKeyStr) throws Exception {
-        String content = method + "\n" + path + "\n" + timestamp + "\n" + body;
-        return sign(content, privateKeyStr);
+    public static String signRsaRequest(long timestamp, String apiKey,
+                                        String recvWindow, String payload,
+                                        String privateKeyStr) throws Exception {
+        return signRsa(requestContent(timestamp, apiKey, recvWindow, payload), privateKeyStr);
     }
 }
 ```
 
-**Maven Dependency (BouncyCastle, for PKCS1 format support)**:
+**Maven Dependency (BouncyCastle, for PKCS1 format support):**
 
 ```xml
 <dependency>
@@ -2934,15 +3033,30 @@ public class SignatureUtil {
 </dependency>
 ```
 
-**5. Code Example (Python)**
+##### Python (HMAC-SHA256)
+
+```python
+import hashlib
+import hmac
+
+def sign_request(timestamp, api_key, recv_window, payload, api_secret):
+    # payload: exact POST JSON text, or GET query string without the leading '?'.
+    content = f"{timestamp}{api_key}{recv_window}{payload}"
+    return hmac.new(api_secret.encode('utf-8'), content.encode('utf-8'),
+                    hashlib.sha256).hexdigest()
+```
+
+##### Python (RSA-SHA256)
+
+Requires the `cryptography` package and a loaded RSA private key.
 
 ```python
 import base64
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
-def sign(method, path, timestamp, body, private_key):
-    content = f"{method}\n{path}\n{timestamp}\n{body}"
+def sign_rsa_request(timestamp, api_key, recv_window, payload, private_key):
+    content = f"{timestamp}{api_key}{recv_window}{payload}"
     signature = private_key.sign(
         content.encode('utf-8'),
         padding.PKCS1v15(),
@@ -2951,23 +3065,18 @@ def sign(method, path, timestamp, body, private_key):
     return base64.b64encode(signature).decode('utf-8')
 ```
 
-#### cURL Request Example
-
-The following example shows how to initiate a signed request using cURL (using agreement deduction as example):
-
-**Shell Script (RSA2048 Signature)**
+##### cURL Example (HMAC-SHA256)
 
 ```bash
 #!/bin/bash
 
-# Configuration parameters
 API_HOST="https://api.bybit.com"
 API_PATH="/v5/pay/agreement/deduction"
-MERCHANT_PRIVATE_KEY="./merchant_private_key.pem"
-ACCESS_TOKEN="your_access_token"
+export BYBITPAY_API_KEY="your_api_key"
+export BYBITPAY_API_SECRET="your_api_secret"
+export BYBITPAY_RECV_WINDOW="5000"
 
-# Request body
-REQUEST_BODY='{
+export BYBITPAY_REQUEST_BODY='{
   "merchantId": "M123456789",
   "userId": "U_123456789",
   "agreementType": "CYCLE",
@@ -2987,28 +3096,36 @@ REQUEST_BODY='{
   "notifyUrl": "https://merchant.com/notify/pay"
 }'
 
-# Generate timestamp and request ID
-TIMESTAMP=$(date +%s000)
-REQUEST_ID=$(uuidgen | tr '[:upper:]' '[:lower:]')
+export BYBITPAY_TIMESTAMP=$(python3 -c 'import time; print(time.time_ns() // 1000000)')
 
-# Construct string to sign
-SIGN_CONTENT="POST
-${API_PATH}
-${TIMESTAMP}
-${REQUEST_BODY}"
+SIGNATURE=$(python3 - <<'PY'
+import hashlib
+import hmac
+import os
+content = (os.environ['BYBITPAY_TIMESTAMP'] + os.environ['BYBITPAY_API_KEY']
+           + os.environ['BYBITPAY_RECV_WINDOW'] + os.environ['BYBITPAY_REQUEST_BODY'])
+print(hmac.new(os.environ['BYBITPAY_API_SECRET'].encode('utf-8'),
+               content.encode('utf-8'), hashlib.sha256).hexdigest())
+PY
+)
 
-# Calculate RSA signature
-SIGNATURE=$(echo -n "$SIGN_CONTENT" | openssl dgst -sha256 -sign "$MERCHANT_PRIVATE_KEY" | base64 | tr -d '\n')
-
-# Initiate request
 curl -X POST "${API_HOST}${API_PATH}" \
   -H "Content-Type: application/json" \
-  -H "X-Request-Id: ${REQUEST_ID}" \
-  -H "X-Timestamp: ${TIMESTAMP}" \
-  -H "X-Signature: ${SIGNATURE}" \
-  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-  -d "${REQUEST_BODY}"
+  -H "X-BAPI-API-KEY: ${BYBITPAY_API_KEY}" \
+  -H "X-BAPI-TIMESTAMP: ${BYBITPAY_TIMESTAMP}" \
+  -H "X-BAPI-RECV-WINDOW: ${BYBITPAY_RECV_WINDOW}" \
+  -H "X-BAPI-SIGN: ${SIGNATURE}" \
+  --data-binary "${BYBITPAY_REQUEST_BODY}"
 ```
+
+For a self-generated API key, replace the signature calculation with RSA-SHA256 over the same string, using your API private key:
+
+```bash
+SIGN_CONTENT="${BYBITPAY_TIMESTAMP}${BYBITPAY_API_KEY}${BYBITPAY_RECV_WINDOW}${BYBITPAY_REQUEST_BODY}"
+SIGNATURE=$(printf '%s' "$SIGN_CONTENT" | openssl dgst -sha256 -sign ./api_private_key.pem | openssl base64 -A)
+```
+
+---
 
 **Response Example**
 
@@ -3032,28 +3149,35 @@ curl -X POST "${API_HOST}${API_PATH}" \
 
 #### Webhook Signature Verification
 
-Merchant needs to verify signature after receiving Webhook notification to prevent forged requests.
+Merchant needs to verify the platform's RSA2 signature after receiving a Webhook notification. This flow is independent of API request authentication and uses `X-Timestamp`, `X-Nonce`, `X-Sign-Type` and `X-Signature`.
 
-**Verification Steps**:
+##### Verification Steps
 
 1. Get signature-related parameters from HTTP request headers: `X-Timestamp`, `X-Signature`, `X-Nonce`, `X-Sign-Type`
 2. Verify timestamp: Check if `X-Timestamp` is within 5 minutes of current server time (prevent replay attack)
-3. Construct content to verify: `timestamp + nonce + requestBody` (string concatenation, not JSON format)
-4. Request body is pure JSON: Contains only business fields (notifyId, notifyType, notifyTime, merchantId, data), no signature fields need to be removed
-5. Use platform public key to verify signature (RSA2/SHA256withRSA)
+3. Remove the top-level `sign` and `signType` compatibility fields from the received JSON body to reconstruct `unsignedBody`, preserving the platform's field order, values and JSON serialization. Do not sort fields or pretty-print the JSON.
+4. Construct content to verify: `timestamp + nonce + unsignedBody`, concatenated without separators. Use the millisecond timestamp and five-digit nonce exactly as received in the headers.
+5. Check that `X-Sign-Type` is `RSA2`, then verify the Base64 signature using the platform public key (SHA256withRSA / RSA PKCS#1 v1.5 with SHA-256).
 
-**Code Example (Java)**:
+Every send or retry has a fresh timestamp, nonce and signature. The platform provides `sign` and `signType` in the body as well as the corresponding headers; the complete received body must not be used directly as the signature input. See [Webhook Request Headers](#request-headers) and [Merchant Response](#merchant-response-format).
+
+##### Java Example
 
 ```java
 import java.security.*;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class WebhookVerifier {
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
     /**
      * Verify Webhook signature
-     * @param body Original request body JSON string (pure JSON, only business fields)
+     * @param body Received JSON body, including top-level sign/signType
      * @param timestamp X-Timestamp from request header
      * @param nonce X-Nonce from request header
      * @param signature X-Signature from request header
@@ -3065,22 +3189,32 @@ public class WebhookVerifier {
         long now = System.currentTimeMillis();
         long ts = Long.parseLong(timestamp);
         if (Math.abs(now - ts) > 5 * 60 * 1000) {
-            return false; // Timestamp expired
+            return false;
         }
 
-        // 2. Construct content to verify: timestamp + nonce + requestBody
-        String contentToVerify = timestamp + nonce + body;
+        // 2. Reconstruct the notification JSON before sign/signType were added.
+        // LinkedHashMap and the serializer preserve the platform's field order.
+        LinkedHashMap<String, Object> notification = objectMapper.readValue(body,
+                new TypeReference<LinkedHashMap<String, Object>>() {});
+        Object bodySignature = notification.remove("sign");
+        Object bodySignType = notification.remove("signType");
+        if (bodySignature != null && !signature.equals(bodySignature)) {
+            return false;
+        }
+        if (bodySignType != null && !"RSA2".equals(bodySignType)) {
+            return false;
+        }
+        String unsignedBody = objectMapper.writeValueAsString(notification);
 
-        // 3. Use platform public key to verify RSA2 signature (SHA256withRSA)
+        // 3. Verify timestamp + nonce + unsignedBody, without separators.
+        String contentToVerify = timestamp + nonce + unsignedBody;
+
+        // 4. Use platform public key to verify RSA2 signature (SHA256withRSA)
         return verifyRSA2(contentToVerify, signature, platformPublicKey);
     }
 
-    /**
-     * RSA2 Signature Verification (SHA256withRSA)
-     */
     private boolean verifyRSA2(String content, String signBase64,
                                 String publicKeyStr) throws Exception {
-        // Handle PEM format public key
         String keyContent = publicKeyStr
                 .replace("-----BEGIN PUBLIC KEY-----", "")
                 .replace("-----END PUBLIC KEY-----", "")
@@ -3099,18 +3233,22 @@ public class WebhookVerifier {
 }
 ```
 
+The example uses Jackson `jackson-databind`, matching the platform's notification serialization. Preserve nested field order, numeric values and escaping when reconstructing the unsigned JSON.
+
+---
+
 #### Key Management
 
 | Key Type | Purpose | Custodian | Format |
-| --- | --- | --- | --- |
-| Merchant Private Key | Merchant request signature (RSA2) | Merchant (strictly confidential) | PEM (PKCS1 or PKCS8) |
-| Merchant Public Key | Platform verifies merchant requests | Platform | PEM (X.509) |
-| Platform Private Key | Webhook notification signature (RSA2) | Platform | PEM |
-| Platform Public Key | Merchant verifies Webhook | Merchant | PEM (X.509) |
+|:---------|:--------|:----------|:-------|
+| API Key | Identify the merchant API client | Merchant | API key string |
+| API Secret | Sign API requests (HMAC-SHA256) | Merchant (strictly confidential) | Secret string |
+| API Private Key | Sign API requests (RSA-SHA256, self-generated API key) | Merchant (strictly confidential) | PEM (PKCS1 or PKCS8) |
+| API Public Key | Platform verifies RSA-signed API requests | Platform | Registered RSA public key |
+| Platform Private Key | Sign webhook notifications (RSA2) | Platform | PEM |
+| Platform Public Key | Merchant verifies webhooks | Merchant | PEM (X.509) |
 
-**Private Key Format Description**:
-
-System supports two PEM format private keys:
+##### Private Key Formats
 
 ```
 # PKCS1 format (traditional RSA format)
@@ -3118,18 +3256,19 @@ System supports two PEM format private keys:
 MIIEpAIBAAKCAQEA...(Base64 encoded content)
 -----END RSA PRIVATE KEY-----
 
-# PKCS8 format (PKCS#8 standard format)
+# PKCS8 format (PKCS#8 standard format, recommended)
 -----BEGIN PRIVATE KEY-----
 MIIEvgIBADANBgkq...(Base64 encoded content)
 -----END PRIVATE KEY-----
 ```
 
-**Key Security Requirements**:
-1. Private keys must be stored encrypted, plaintext storage is prohibited
-2. Rotate keys periodically (recommended at least once per year)
-3. Contact platform immediately to replace keys if leaked
-4. Test environment and production environment should use different keys
-5. PKCS8 format is recommended (more universal), if using PKCS1 format, BouncyCastle library is required
+##### Security Requirements
+
+1. Store private keys encrypted; never store in plaintext
+2. Rotate keys periodically (recommended annually)
+3. Contact platform immediately if key is compromised
+4. Use different keys for test and production environments
+5. PKCS8 format is recommended (more universal); if using PKCS1 format, BouncyCastle library is required
 
 ---
 
@@ -3148,7 +3287,7 @@ MIIEvgIBADANBgkq...(Base64 encoded content)
 | Error Code | Error Identifier | English Description (retMsg) | Chinese Description | Handling Suggestion |
 | --- | --- | --- | --- | --- |
 | 40000 | PARAM_VALID_ERROR | Parameter validation failed | Parameter validation failed | Check request parameter format and required fields |
-| 40001 | UNAUTHORIZED | Unauthorized | Unauthorized | Check if Authorization header is correct |
+| 40001 | UNAUTHORIZED | Unauthorized | Unauthorized | Check `X-BAPI-API-KEY`, `X-BAPI-SIGN`, and merchant API permissions |
 | 40002 | FORBIDDEN | Access forbidden | Access forbidden | Check IP whitelist or API permission |
 | 40003 | NOT_FOUND | Resource not found | Resource not found | Check if request path is correct |
 | 40004 | DUPLICATE_REQUEST | Duplicate request | Duplicate request | Use query API to get existing result |
@@ -3209,7 +3348,7 @@ MIIEvgIBADANBgkq...(Base64 encoded content)
 | --- | --- | --- | --- | --- |
 | 139005001 | RISK_REJECT | Rejected by risk control | Rejected by risk control | Guide user to active payment and complete identity verification |
 | 139005002 | INVALID_SIGNATURE | Invalid signature | Invalid signature | Check if signature algorithm and key are correct |
-| 139005003 | INVALID_TIMESTAMP | Invalid timestamp | Invalid timestamp | Request timestamp differs from server time by more than 5 minutes |
+| 139005003 | INVALID_TIMESTAMP | Invalid timestamp | Invalid timestamp | Check `X-BAPI-TIMESTAMP` and `X-BAPI-RECV-WINDOW` against the server-time constraint |
 | 139005004 | KEY_NOT_FOUND | Key not found | Key not found | Contact platform to confirm key configuration |
 
 ### 6.7 Merchant/User Related Error Codes

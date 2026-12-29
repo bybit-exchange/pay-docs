@@ -6,6 +6,8 @@ sidebar_position: 2
 
 Transaction webhooks notify merchants about deduction and refund results. All transaction webhooks use `notifyType: TRANSACTION_RESULT`.
 
+Each example includes the top-level `signType` and `sign` compatibility fields. The platform also sends the signature headers described in [Webhooks Overview](overview#request-headers). `{signature}` is a Base64 signature placeholder.
+
 For failed transactions, `failureCode` is a string of 5 or 9 digits when a mapped code is available. The wording of `failureReason` can vary with the source of the failure.
 
 ---
@@ -55,7 +57,9 @@ Notifies merchant when a deduction is completed or fails.
       "currency_type": "CRYPTO"
     },
     "payTime": "2026-01-07T10:30:00Z"
-  }
+  },
+  "signType": "RSA2",
+  "sign": "{signature}"
 }
 ```
 
@@ -82,7 +86,9 @@ Notifies merchant when a deduction is completed or fails.
     },
     "failureCode": "139002003",
     "failureReason": "Insufficient balance"
-  }
+  },
+  "signType": "RSA2",
+  "sign": "{signature}"
 }
 ```
 
@@ -137,7 +143,9 @@ Notifies the merchant at the original payment's notification URL when a refund s
       "currency_type": "CRYPTO"
     },
     "refundTime": "2026-01-07T11:30:00Z"
-  }
+  },
+  "signType": "RSA2",
+  "sign": "{signature}"
 }
 ```
 
@@ -166,7 +174,9 @@ Notifies the merchant at the original payment's notification URL when a refund s
     },
     "failureCode": "139006005",
     "failureReason": "Merchant insufficient available balance"
-  }
+  },
+  "signType": "RSA2",
+  "sign": "{signature}"
 }
 ```
 
@@ -221,6 +231,8 @@ Notifies merchant when a deduction order times out without completion.
     },
     "failureReason": "Timeout",
     "timeoutTime": "2026-01-07T12:00:00Z"
-  }
+  },
+  "signType": "RSA2",
+  "sign": "{signature}"
 }
 ```
