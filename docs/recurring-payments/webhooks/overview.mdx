@@ -14,19 +14,15 @@ Platform sends async notifications (webhooks) to merchant's configured URL when 
 
 ```json
 {
-  // Part 1: Common fields
   "notifyId": "NOTIFY202601070001",
   "notifyType": "AGREEMENT_STATUS",
   "notifyTime": "2026-01-07T10:30:05+08:00",
   "merchantId": "M123456789",
-
-  // Part 2: Business data
   "data": {
-    "eventType": "SIGNED",
-    // Other business fields (varies by notifyType and eventType)
-  }
-
-  // Note: Signature parameters (sign, signType, timestamp, nonce) are in HTTP Headers, not in request body
+    "eventType": "SIGNED"
+  },
+  "signType": "RSA2",
+  "sign": "{signature}"
 }
 ```
 
@@ -39,9 +35,11 @@ Platform sends async notifications (webhooks) to merchant's configured URL when 
 | notifyTime | string | Notification time (ISO8601 format: yyyy-MM-dd'T'HH:mm:ssXXX) |
 | merchantId | string | Merchant ID |
 | data | object | Business data |
+| signType | string | Signature algorithm, fixed as `RSA2`; also provided in `X-Sign-Type` |
+| sign | string | Base64 encoded signature; also provided in `X-Signature` |
 
 :::info Signature Location
-Signature parameters (X-Signature, X-Sign-Type, X-Timestamp, X-Nonce) are provided in HTTP request headers, not in the request body. See [Request Headers](#request-headers) section below.
+The platform sends `X-Signature`, `X-Sign-Type`, `X-Timestamp` and `X-Nonce` in HTTP headers, and appends `signType` and `sign` to the JSON body for compatibility. Read the signature from the headers. Remove the two top-level compatibility fields before constructing the body used for verification. See [Signature Algorithm](../signature#webhook-signature-verification).
 :::
 
 ### Notification Type Categories
@@ -92,9 +90,11 @@ Signature parameters (X-Signature, X-Sign-Type, X-Timestamp, X-Nonce) are provid
 | Content-Type | string | `application/json` |
 
 **Signature Description**:
-- Signature content: `timestamp + nonce + requestBody` (string concatenation, not JSON format)
-- Signature algorithm: RSA2 (SHA256withRSA)
-- Request body remains pure JSON format, does not contain signature fields
+- Signature content: `timestamp + nonce + unsignedBody`, concatenated without separators. `unsignedBody` is the original notification JSON before the platform appends the top-level `signType` and `sign` fields.
+- Signature algorithm: RSA2 (SHA256withRSA / RSA PKCS#1 v1.5 with SHA-256), with a Base64 encoded signature. Verify using the platform public key.
+- Every send or retry generates a new millisecond timestamp, five-digit nonce and signature. The JSON body also contains `signType` and `sign` for compatibility.
+- Preserve the original business JSON field order, values and serialization when reconstructing `unsignedBody`; do not sort fields or pretty-print the JSON. Signing the complete received body, including `sign`, will fail verification.
+- Webhook verification uses these rules independently of the `X-BAPI-*` authentication used for merchant API requests.
 
 ### Retry Mechanism
 
@@ -102,23 +102,29 @@ Signature parameters (X-Signature, X-Sign-Type, X-Timestamp, X-Nonce) are provid
 |:--------------|:------|
 | Retry count | Maximum 5 retries |
 | Retry interval | 15s, 30s, 1min, 5min, 30min |
-| Success indicator | HTTP 200 with body `success` |
+| Success indicator | HTTP 200 with a JSON response whose `retCode` is `0` |
 | Timeout | 10 seconds per request |
 
 ### Merchant Response
 
-Return plain text `success` (case insensitive) with HTTP 200:
+After verifying and accepting the notification, return HTTP 200 with a JSON response:
 
+```json
+{"retCode":0,"retMsg":"success"}
 ```
-success
-```
+
+Plain text `success`, invalid JSON, a nonzero `retCode` or a non-200 HTTP status is treated as a failed delivery.
 
 ### Handling Code Example (Java)
+
+Use `WebhookVerifier` from the [signature verification example](../signature#java-example) to reconstruct the unsigned body and verify RSA2.
 
 ```java
 @RestController
 @RequestMapping("/webhook")
 public class WebhookController {
+
+    private final WebhookVerifier verifier = new WebhookVerifier();
 
     @PostMapping("/agreement")
     public ResponseEntity<String> handleWebhook(
@@ -126,7 +132,7 @@ public class WebhookController {
             @RequestHeader("X-Signature") String signature,
             @RequestHeader("X-Nonce") String nonce,
             @RequestHeader("X-Sign-Type") String signType,
-            @RequestBody String body) {
+            @RequestBody String body) throws Exception {
 
         // 1. Verify timestamp (prevent replay attack)
         long ts = Long.parseLong(timestamp);
@@ -135,14 +141,14 @@ public class WebhookController {
             return ResponseEntity.status(400).body("timestamp_expired");
         }
 
-        // 2. Verify signature (signature content = timestamp + nonce + requestBody)
-        String contentToVerify = timestamp + nonce + body;
-        if (!verifySignature(contentToVerify, signature)) {
+        // 2. Verify RSA2 over timestamp + nonce + body without sign/signType
+        if (!"RSA2".equals(signType)
+                || !verifier.verifyWebhook(body, timestamp, nonce, signature, platformPublicKey)) {
             log.warn("Webhook signature verification failed");
             return ResponseEntity.status(400).body("signature_error");
         }
 
-        // 3. Parse notification content (request body is pure JSON, no sign/signType fields)
+        // 3. Parse business fields from the received notification
         JSONObject notify = JSON.parseObject(body);
         String notifyId = notify.getString("notifyId");
         String notifyType = notify.getString("notifyType");
@@ -150,7 +156,7 @@ public class WebhookController {
 
         // 4. Idempotency check
         if (isProcessed(notifyId)) {
-            return ResponseEntity.ok("success");
+            return successResponse();
         }
 
         // 5. Process business based on notification type
@@ -173,11 +179,17 @@ public class WebhookController {
             }
 
             markAsProcessed(notifyId);
-            return ResponseEntity.ok("success");
+            return successResponse();
         } catch (Exception e) {
             log.error("Error processing webhook", e);
             return ResponseEntity.status(500).body("processing_error");
         }
+    }
+
+    private ResponseEntity<String> successResponse() {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"retCode\":0,\"retMsg\":\"success\"}");
     }
 }
 ```
@@ -189,5 +201,5 @@ public class WebhookController {
 1. **Deduplication**: Use `notifyId` to prevent duplicate processing
 2. **Signature Verification**: Always verify signature before processing
 3. **Idempotency**: Same notification may be sent multiple times; ensure idempotent handling
-4. **Response Quickly**: Return `success` immediately; process business asynchronously if needed
+4. **Response Quickly**: Return HTTP 200 with JSON `retCode: 0` after verification and acceptance; process business asynchronously if needed
 5. **Event Type Check**: Use `eventType` and `orderType` to distinguish specific events within each notification category

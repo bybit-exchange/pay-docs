@@ -6,15 +6,27 @@ sidebar_position: 1
 
 ## Common Request Headers
 
-All API requests must include the following headers:
+Recurring Payments use the same Bybit standard API authentication as [QR Payment](../scan-payment/guide).
 
 | Parameter | Type | Required | Description |
 |:----------|:-----|:---------|:------------|
 | Content-Type | string | Yes | `application/json` |
-| X-Request-Id | string | Yes | Unique request identifier for tracing and troubleshooting. Use a UUID v4 such as `550e8400-e29b-41d4-a716-446655440000`. |
-| X-Timestamp | string | Yes | Request timestamp (millisecond Unix timestamp) |
-| X-Signature | string | Yes | Request signature (see [Signature Algorithm](signature)) |
-| Authorization | string | Yes | `Bearer {access_token}` |
+| X-BAPI-API-KEY | string | Yes | Bybit API key |
+| X-BAPI-TIMESTAMP | string | Yes | UTC Unix timestamp in milliseconds |
+| X-BAPI-SIGN | string | Yes | Request signature (see [Signature Algorithm](signature)) |
+| X-BAPI-RECV-WINDOW | string | No | Request validity window in milliseconds; defaults to `5000`. Also used to prevent replay attacks. |
+| X-Referer or Referer | string | Conditional | Required for broker users only |
+| cdn-request-id | string | No | Optional unique identifier for each request, used for tracing and troubleshooting |
+
+System-generated API keys use HMAC-SHA256 signatures encoded as hexadecimal strings. Self-generated API keys use RSA-SHA256 signatures encoded as Base64 strings. See [Signature Algorithm](signature) for signature construction and code examples.
+
+The timestamp must satisfy the following rule, where `server_time` is the Bybit server time and `recv_window` is the value of `X-BAPI-RECV-WINDOW`:
+
+```text
+server_time - recv_window <= timestamp < server_time + 1000
+```
+
+A smaller receive window improves security, but the request may fail if transmission takes longer than that window. Keep the client clock synchronized with the [Bybit server time](https://bybit-exchange.github.io/docs/v5/market/time).
 
 ---
 
@@ -55,7 +67,7 @@ All API requests must include the following headers:
 |:------------|:------------|:---------|
 | 200 | Success | Business success or failure (distinguished by `retCode`) |
 | 400 | Bad Request | Parameter format error, missing required field |
-| 401 | Unauthorized | Token invalid or expired |
+| 401 | Unauthorized | API key or request signature invalid |
 | 403 | Forbidden | IP not in whitelist, no API permission |
 | 404 | Not Found | API path error |
 | 429 | Too Many Requests | Rate limit triggered |

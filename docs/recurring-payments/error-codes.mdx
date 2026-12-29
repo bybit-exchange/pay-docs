@@ -24,7 +24,7 @@ The recurring payments service returns its result code in `retCode` and a descri
 |:-----------|:-----------|:------------|:---------|
 | 40000 | PARAM_VALID_ERROR | Parameter validation failed, including merchant currency precision validation | Check required fields, request format, and configured precision for the currency |
 | 40001 | PARAM_INVALID | Invalid parameter | Check the value identified in `retMsg`, such as the ISO 8601 format of `signValidTime` |
-| 40002 | UNAUTHORIZED | Unauthorized | Check the `Authorization` header and confirm recurring payments API access is enabled for the merchant |
+| 40002 | UNAUTHORIZED | Unauthorized | Check `X-BAPI-API-KEY` and `X-BAPI-SIGN`, and confirm recurring payments API access is enabled for the merchant |
 | 40003 | FORBIDDEN | Access forbidden | Check API permissions |
 | 40004 | NOT_FOUND | Resource not found | Verify the requested resource |
 | 40005 | DUPLICATE_REQUEST | Duplicate request | Query the existing record |
@@ -98,7 +98,7 @@ The recurring payments service returns its result code in `retCode` and a descri
 |:-----------|:-----------|:------------|:---------|
 | 139005001 | RISK_REJECT | Rejected by risk control | Guide user to active payment with identity verification |
 | 139005002 | INVALID_SIGNATURE | Invalid signature | Check signature algorithm and key |
-| 139005003 | INVALID_TIMESTAMP | Invalid timestamp | Check the format and value of `X-Timestamp` |
+| 139005003 | INVALID_TIMESTAMP | Invalid timestamp | Check the millisecond value of `X-BAPI-TIMESTAMP` and the validity window in `X-BAPI-RECV-WINDOW` |
 | 139005004 | KEY_NOT_FOUND | Key not found | Contact platform to confirm key configuration |
 
 ---
